@@ -1,4 +1,48 @@
-## Unreleased
+## 0.3.4 — 2026-11-28 (a vantage belongs to its author's own entry; the server fills in what the path decides; one form for a seq; with copy with lineage, the word search and the land fixes, none of which had a version)
+
+*0.3.1 to 0.3.3 were not used. Three changes went into the main branch after 0.3.0 with no release:
+the land fixes, the word search, and copy with lineage. The numbers are left for them.*
+
+### Vantages
+
+- **A vantage is its author's, on its author's own entry.** `vantage_write` refuses either `kind`
+  on an entry another seat wrote. Before, `kind='reconstructed'` was accepted there. The ruling
+  (the practitioner, 2026-11-28): a vantage is the writer's look inward, joined to the entry the
+  writer sent, and it is worth something only beside that entry. A seat has authority over its own
+  branch, and that includes the vantages on its entries. To take a position on another seat's
+  entry, write an entry of your own that references it and give that entry its vantage; to change
+  the author's mind, send a message. The refusal says this. `kind='reconstructed'` stays for a
+  seat's later reading of its own older entry.
+- **An entry's read shows its author's vantages only.** `entry_read(with_vantages=true)` listed
+  every vantage that named the path. A path names one entry per seat (every join that takes the
+  taught slug is `state/first-standing.md`), so one seat's join listed another seat's vantage as
+  confirmed on it (Tilth's finding, as the second seat on a new deployment). Now a read of a
+  perspective shows that seat's vantages, and a read of canon or of a proposal shows those of the
+  entry's author.
+- **`vantage_list` says whose entry.** Each row gains `entry_ref`: the seat whose entry the vantage
+  is on, or `canon`. `entry` with `author` lists one entry's vantages. A vantage written on another
+  seat's entry before this version stays on its author's branch and lists there, with an empty
+  `entry_ref`; it no longer shows on that entry's read.
+- **The Eurotas skill text is behind on this.** Its `author.md` and `recover.md` still offer
+  `kind='reconstructed'` on another seat's entry. A seat that follows them is refused, and the
+  refusal carries the fix. The next suite corrects the text.
+
+### Changed
+
+- **Under `state/` the server sets `type` to `state`.** The join call as taught carries no `type`,
+  so a join written by it was type `kno` (Tilth's finding). Where the path decides a field, the
+  server fills it in (the practitioner's ruling, 2026-11-28). Entries already written keep the type
+  they have.
+- **A seq prints in lower case everywhere.** `canon_state`'s `display`, a land's `display`, the
+  admin `status` and the cockpit menu printed `::3B`, while `seq`, `next_seq`, the log path and the
+  state tag were lower case (Sounding's finding). All are lower case now: `::3b`.
+- **A miss names a copy source that holds the path.** `entry_read` on a path this deployment does
+  not hold now adds where a configured copy source holds it, in its canon or on a seat's
+  perspective there, as a `copy_from` address. "Held in the source" no longer reads as "does not
+  exist" (Tilth's finding). A source that cannot be read names nothing.
+- **`SETUP.md` pointed a client at the wrong skill.** It named Eurotas as current and then gave
+  `skills/aous/` as the folder; it gives `skills/eurotas/` (Sounding's finding). The count of test
+  files, which had gone stale, is removed.
 
 ### Copy with lineage
 

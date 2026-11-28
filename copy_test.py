@@ -218,7 +218,16 @@ async def main():
         assert env["origin_author"] == "practitioner", env     # the bootstrap is the practitioner's commit
         st = payload(await call("canon_state"))
         assert st["copy_sources"] == ["Gone", "Old"], st
-        print("2. copy from canon: body exact, envelope defaults from the source, provenance pinned")
+        # a miss here names the source that holds the path, as a copy_from address: "held in the
+        # source" must not read as "does not exist". A source that is gone names nothing.
+        miss = await call("entry_read", ref="canon", path="technical/criterion.md")
+        assert is_err(miss) and "Old:technical/criterion.md" in err_text(miss), err_text(miss)
+        miss = await call("entry_read", ref="canon", path="technical/draft.md")     # on a seat's branch there
+        assert is_err(miss) and "Old/Wren:technical/draft.md" in err_text(miss), err_text(miss)
+        miss = await call("entry_read", ref="canon", path="technical/no-such-entry.md")
+        assert is_err(miss) and "copies from" not in err_text(miss), err_text(miss)
+        print("2. copy from canon: body exact, envelope defaults from the source, provenance pinned; "
+              "a miss names the source that holds the path")
 
         # 3. chains: the one-sided pair, and three editions
         r = payload(await call("entry_write", seat="Ada", domain="technical/orientation", slug="syntax", body="",

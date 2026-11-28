@@ -206,6 +206,28 @@ class CopySources:
             path = nxt[0]
         return path, False
 
+    def holders(self, path: str, limit: int = 5) -> list:
+        """Where the sources hold an entry at `path`, each as a `copy_from` address: the source's canon
+        first, then its perspectives. For a miss in this deployment: a canon that began from another
+        holds texts that name entries left behind, and the reader needs to tell "held in the source"
+        from "does not exist". A source that cannot be read is left out; at most `limit` are named."""
+        out = []
+        for source in self.names():
+            try:
+                store = self._store(source)
+                # one ref listing gives every tip, and the blob reads go through one git process:
+                # a miss stays cheap however many seats the source has
+                tips = [("", store.resolve_ref(store.canon_ref))] + [
+                    (r.name[len(PERSP_PREFIX):], r.oid) for r in store.list_refs(PERSP_PREFIX)]
+                for seat, commit in tips:
+                    if commit is not None and self._envelope(store, commit, path) is not None:
+                        out.append(f"{source}{'/' + seat if seat else ''}:{path}")
+                        if len(out) >= limit:
+                            return out
+            except (CapStoreError, OSError):
+                continue                     # a source that is gone or unreadable names nothing
+        return out
+
     def read(self, copy_from: str) -> Copied:
         source, seat, path = parse_copy_from(copy_from)
         if source not in self._dirs:

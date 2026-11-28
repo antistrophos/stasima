@@ -54,11 +54,11 @@ assert r["log_entry_ok"] and r["log_entries"] == ["meta/log/3c.md"] and r["expec
 
 ld = run("land", "p-1", "--by", "practitioner")
 print("land     ", ld)
-assert ld["landed"] and ld["anchor"]["head"] and ld["seq"] == "3c" and ld["display"] == "::3C"
+assert ld["landed"] and ld["anchor"]["head"] and ld["seq"] == "3c" and ld["display"] == "::3c"
 
 s2 = run("status")
 assert s2["audit_vs_anchor"] is True, "audit anchored into git on land"
-assert s2["canon_seq"] == "::3C", "status reports the state number"
+assert s2["canon_seq"] == "::3c", "status reports the state number"
 assert "practice/principle.md" in store.list_paths("refs/heads/main"), "promotion landed in canon"
 
 # the barbecue: the practitioner's own lifecycle screen + burn knob — landed reads landed, and a

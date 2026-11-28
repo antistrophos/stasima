@@ -78,7 +78,7 @@ assert canon() == base, "a mistyped confirmation must not land"
 drive("2", "1", "p-1")
 assert canon() != base, "the proposal id confirms the stamp"
 assert "practice/principle.md" in store.list_paths("refs/heads/main"), "the proposal landed in canon"
-assert seq_display(canon_seq(store)) == "::3C", "state number advanced on the menu land"
+assert seq_display(canon_seq(store)) == "::3c", "state number advanced on the menu land"
 
 # Bindings screen: renders empty; then the clear (rekey) gate holds — the same discipline as the
 # land gate: empty and mistyped confirmations clear NOTHING, the exact port token re-arms learning

@@ -241,7 +241,10 @@ class MapIndex(ABC):
     def vantages_for(self, *, entry=None, author=None, canon_state=None) -> list[MapRow]: ...   # VAP projection
 
     @abstractmethod
-    def authors_of(self, path: str) -> set: ...   # whose entry is this, across refs — for the confirmed check
+    def authors_of(self, path: str) -> set: ...   # every seat holding an entry at this path, across refs
+
+    @abstractmethod
+    def authors_at(self, ref: str, path: str) -> set: ...   # the author of the one entry at this path on this ref
 
     @abstractmethod
     def authors_of_body(self, body: str) -> dict: ...   # {author: exemplar path} for a VERBATIM body — the cross-propose guard's second axis
@@ -544,10 +547,18 @@ class SqliteMapIndex(MapIndex):
         return rows
 
     def authors_of(self, path):
-        """Every authoring_instance holding an entry at `path` (across refs). Provenance survives
-        promotion, so this answers 'whose entry is this?' for the confirmed-vantage dignity check."""
+        """Every authoring_instance holding an entry at `path` (across refs). A path names one entry
+        per seat, so this is a set of seats, each with an entry of its own at that path; provenance
+        survives promotion, so a landed entry still names its author here."""
         return {r["authoring_instance"] for r in
                 self.conn.execute("SELECT DISTINCT authoring_instance FROM map_entries WHERE path = ?", (path,))}
+
+    def authors_at(self, ref, path):
+        """The author of the entry at `path` on `ref`: one entry, so at most one name. For canon and
+        for a proposal, where the ref's own name does not say who wrote the entry."""
+        return {r["authoring_instance"] for r in
+                self.conn.execute("SELECT authoring_instance FROM map_entries WHERE ref = ? AND path = ?",
+                                  (ref, path)) if r["authoring_instance"]}
 
     def authors_of_body(self, body):
         """{authoring_instance: exemplar path} for every seat holding this VERBATIM body (stripped —

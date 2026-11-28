@@ -171,7 +171,8 @@ def canon_seq(store, origin: int = CHAT_ERA_FREEZE) -> int:
 
 
 def seq_display(n: int) -> str:
-    return f"::{format(n, 'X')}"
+    # lower case, as `seq`, `next_seq`, the log path and the state tag are: one form for a seq everywhere
+    return f"::{format(n, 'x')}"
 
 
 def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:

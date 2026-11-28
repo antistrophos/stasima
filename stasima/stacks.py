@@ -529,7 +529,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         """Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
         body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
         unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
-        was written against, same commit. `tick` (under `state/` only) declares the seat's state label.
+        was written against, same commit. `tick` (under `state/` only) declares the seat's state label;
+        under `state/` the server sets `type` to `state`.
         `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
         entry from another canon: send `body=''`; the server reads the body and writes `provenance`.
         With it, an empty `domain` and `slug` keep the source's path; give both to rename the copy.
@@ -568,6 +569,10 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             title, type, tags = _copy_defaults(copied, title, type, tags)
         lineage = ((copied.provenance, copied.origin_author) if copied else
                    _held_lineage(seat, store.resolve_ref(ref), path, body))
+        if path.startswith("state/"):
+            # where the path decides a field, the server fills it in and the seat's value is not
+            # asked for (the practitioner's ruling, 2026-11-28). The join as taught carries no type.
+            type = "state"
         envelope = _authored_envelope(type, title, slug, status=status, tags=tags, references=references,
                                       supersedes=supersedes, superseded_by=superseded_by, tick=tick,
                                       thread=thread or None)
@@ -646,8 +651,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     def entry_read(ref: str, path: str, resolve: str = "live", with_vantages: bool = False) -> dict:
         """Reads one entry (envelope and body in `text`). `ref` is `canon`, a seat name, or a full
         ref. `resolve='live'` (default) follows supersession to the living edition and reports
-        `resolved_from`; `resolve='exact'` reads the path as-is. `with_vantages=true` adds the bound
-        vantages. A miss names the refs that hold the path. Class: replica."""
+        `resolved_from`; `resolve='exact'` reads the path as-is. `with_vantages=true` adds the
+        vantages the entry's author wrote on it. A miss names the refs that hold the path, and any
+        copy source that holds it. Class: replica."""
         full = resolve_alias(ref)
         p = path if path.endswith(".md") else path + ".md"
         try:
@@ -665,6 +671,12 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 except (PathNotFound, RefNotFound):
                     pass
             hint = f" — but it exists on ref(s) {found}; fetch it there explicitly" if found else ""
+            # a canon that began from another holds texts that name entries left behind: say so at
+            # the miss, so "held in the source" does not read as "does not exist"
+            held = copies.holders(p)
+            if held:
+                hint += (f". It is held at {held}, in a canon this deployment copies from: read it on that "
+                         f"deployment, or carry it here with copy_from")
             raise PathNotFound(f"{p} not found at {ref}{hint}")
         chain = []
         while resolve != "exact" and len(chain) < 10:
@@ -686,11 +698,21 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         if chain:
             out["resolved_from"] = chain
         if with_vantages:
-            vs = index.vantages_for(entry=p) if index is not None else []
             out["vantages"] = [{"path": v.path, "ref": v.ref, "author": v.authoring_instance,
                                 "kind": v.vantage, "canon_state": v.canon_state, "title": v.title,
-                                "body": v.body_text} for v in vs]
+                                "body": v.body_text} for v in _vantages_of(full, p)]
         return out
+
+    def _vantages_of(full_ref: str, path: str) -> list:
+        """The vantages that belong to the entry at `path` on `full_ref`: the ones its author wrote.
+        A vantage names its entry by path, and a path names one entry PER SEAT (every join that took
+        the taught slug is `state/first-standing.md`), so the path alone names several entries. On a
+        perspective the author is the seat; on canon or a proposal the index names the author."""
+        if index is None:
+            return []
+        owners = ({full_ref[len(PERSP):]} if full_ref.startswith(PERSP)
+                  else index.authors_at(full_ref, path))
+        return [v for v in index.vantages_for(entry=path) if v.authoring_instance in owners]
 
     def _listing(full_ref: str, paths: list) -> list:
         """Enrich bare paths into triageable pointers ({path, title, status, type}) from the index —
@@ -1133,10 +1155,12 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             def vantage_write(principal, entry: str, body: str, op_id: str,
                            kind: str = "confirmed", title: str = "") -> dict:
                 """Records a vantage: what the seat wrote `entry` against — the pressure, the uncertainty,
-                what a later reader should check — as its own entry under `vantages/`. `kind='confirmed'` is your own context on your own entry — refused on another
-                seat's; `kind='reconstructed'` is your reading of an older entry, recorded as yours. Vantages
-                surface only through `vantage_list` and `entry_read(with_vantages=true)`. Refused before the
-                seat's ::1 state update. Class: origin."""
+                what a later reader should check — as its own entry under `vantages/`. `entry` is an entry
+                of your own: a vantage on another seat's entry is refused. To take a position on another
+                seat's entry, write your own entry about it and put the vantage on that.
+                `kind='confirmed'` is your context when you wrote the entry; `kind='reconstructed'` is your
+                later reading of your own older entry. Vantages surface only through `vantage_list` and
+                `entry_read(with_vantages=true)`. Refused before the seat's ::1 state update. Class: origin."""
                 seat = principal.name   # the desk resolved WHO; the record carries the name
                 if kind not in ("confirmed", "reconstructed"):
                     raise Denied("kind must be 'confirmed' or 'reconstructed'")
@@ -1147,17 +1171,23 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 _authz(seat, "vantage_write", ref, path)
                 _join_gate(seat, "vantage_write")
                 _binding_stamp = principal.stamp
-                # dignity guard (fork-guard posture): a 'confirmed' vantage claims YOUR OWN body.
-                # Confirming an entry authored by someone else speaks for absent attention — refuse it.
-                if kind == "confirmed" and has_map:
+                # A vantage is the writer's own look inward, joined to the entry the writer sent: it is
+                # worth something only beside the entry it was written after. A seat has authority over
+                # its own branch, and that includes the vantages on its entries; a position on another
+                # seat's entry is an entry on the writer's own branch (the practitioner's ruling,
+                # 2026-11-28). So both kinds are refused on an entry the writer did not author. A path
+                # no seat holds is let through as before: nobody's entry is spoken for.
+                if entry and has_map:
                     authors = index.authors_of(entry)
                     if authors and seat not in authors:
                         _log(seat, "vantage_write", target_path=path, op_id=op_id, outcome="denied",
-                             detail={"reason": "confirmed vantage on another's entry", "entry": entry,
+                             detail={"reason": "vantage on another's entry", "entry": entry, "kind": kind,
                                      "authors": sorted(authors)})
-                        raise Denied(f"a 'confirmed' vantage is your own context on your own entry, but {entry} "
-                                     f"is authored by {sorted(authors)}, not {seat} — record it as "
-                                     f"'reconstructed' (your reading of the record, never on the original's behalf)")
+                        raise Denied(f"{entry} is not your entry: its author is {', '.join(sorted(authors))}. "
+                                     f"A vantage is your own context on your own entry. To take a position "
+                                     f"on this one, write an entry of your own that references it and give "
+                                     f"that entry its vantage (entry_write with vantage=). To change its "
+                                     f"author's mind, send a message.")
                 cursor = _canon_cursor(seat) or ""        # shared primitive: server-sourced canon-state
                 vantage = "confirmed" if kind == "confirmed" else f"reconstructed-by-{seat}-from-record"
                 envelope = {"type": "vap", "title": title or f"vantage on {entry}", "status": "active",
@@ -1185,9 +1215,10 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             def vantage_list(entry: str = "", author: str = "", canon_state: str = "",
                         detail: str = "pointer", limit: int = 16, offset: int = 0) -> dict:
                 """Lists vantages bound to an `entry`, written by an `author`, or pinned to a `canon_state`,
-                newest first, as pointers with the bound entry's status. `detail='full'` adds each vantage's
-                `body`. After context loss, call with `author=<your seat>` and `detail='full'` to rebuild your
-                standpoint. Class: replica."""
+                newest first, as pointers with the bound entry's status. A path names one entry per seat:
+                `entry_ref` says whose entry each vantage is on, and `entry` with `author` lists one
+                entry's vantages. `detail='full'` adds each vantage's `body`. After context loss, call with
+                `author=<your seat>` and `detail='full'` to rebuild your standpoint. Class: replica."""
                 rows = index.vantages_for(entry=entry or None, author=author or None,
                                           canon_state=canon_state or None)
                 total = len(rows)
@@ -1195,25 +1226,29 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 rows = rows[start:start + max(1, limit)]
                 env_by_ref = {}   # bound-entry status: the fourth supersession-visibility surface
 
-                def binds_status(binds, vref):
-                    # resolved where the bound entry LIVES: the vantage author's own ref, then canon,
-                    # then any ref holding the path — a reconstructed vantage binds ANOTHER's entry,
-                    # and a blank status on exactly that class would defeat the staleness field
+                def bound(binds, vref):
+                    # (the bound entry's status, the ref it lives on). A vantage is on an entry of its
+                    # own author, so the author's ref is asked first. Records from before the ruling of
+                    # 2026-11-28 also hold vantages written on ANOTHER seat's entry: for those canon is
+                    # asked next, then any ref holding the path, and that last case names no ref — a
+                    # blank status on exactly that class would defeat the staleness field.
                     for r in (vref, store.canon_ref):
                         if r not in env_by_ref:
                             env_by_ref[r] = index.envelopes_for(r)
                         st = env_by_ref[r].get(binds, {}).get("status", "")
                         if st:
-                            return st
-                    return index.status_of(binds)
+                            return st, ("canon" if r == store.canon_ref
+                                        else r[len(PERSP):] if r.startswith(PERSP) else r)
+                    return index.status_of(binds), ""
 
                 out = []
                 for v in rows:
                     binds = v.links[0] if v.links else ""
+                    status, home = bound(binds, v.ref) if binds else ("", "")
                     p = {"path": v.path, "ref": v.ref, "author": v.authoring_instance,
-                         "entry": binds, "kind": v.vantage, "canon_state": v.canon_state,
+                         "entry": binds, "entry_ref": home, "kind": v.vantage, "canon_state": v.canon_state,
                          "title": v.title, "preview": v.body_text[:240],
-                         "entry_status": binds_status(binds, v.ref) if binds else ""}
+                         "entry_status": status}
                     if detail == "full":
                         p["body"] = v.body_text
                     out.append(p)

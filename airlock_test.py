@@ -153,7 +153,7 @@ async def main():
         # (3) land p-1 past the floor with a fresh code -> full chain
         clock.advance(60)                                    # now +130s since p-1 staged
         out = payload(await call("proposal_land", staged_oid_prefix=st["staged_oid"][:12], code=code()))
-        assert out["seq"] == "3c" and out["display"] == "::3C"
+        assert out["seq"] == "3c" and out["display"] == "::3c"
         assert store.resolve_ref("refs/tags/state/3c") == out["landed"]
         assert canon_seq(store) == 0x3C
         print("land @+130s         OK ->", out["display"])
