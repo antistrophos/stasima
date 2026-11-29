@@ -3,7 +3,7 @@
 Stasima CAP server — THE DESK: the front end over the stacks (stasima/stacks.py).
 
 The desk owns three things and nothing else: the TRANSPORT (stdio, or streamable HTTP on protocol
-2026-07-28 with every earlier revision still served), the WIRE SURFACE (29 MCP tools, derived from
+2026-07-28 with every earlier revision still served), the WIRE SURFACE (30 MCP tools, derived from
 the stacks' op registry — a write's `principal` becomes `seat` on the wire, the description
 rides the op, so the surface cannot drift from the law behind it), and AAA at flow grain — the
 binding check that resolves WHO is acting into a `Principal`, then hands the act through the door.
@@ -341,6 +341,8 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
             return None, k.get("message_path")
         if opname == "proposal_close":
             return ref, f"close/{k.get('proposal_id', '')}"
+        if opname == "proposal_rebid":
+            return ref, f"rebid/{k.get('proposal_id', '')}"
         if "path" in k:
             return ref, k["path"]
         return (ref if opname != "canon_diff" else None), None

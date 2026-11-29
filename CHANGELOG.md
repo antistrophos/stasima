@@ -19,6 +19,41 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### A proposal is a bid for one number
+
+Until now a seat typed its log entry's number twice, as the file's name and as `seq`. When another
+proposal landed first the number was stale, and the seat had three steps: reconcile, retract the
+old log entry, and append a new one with the narrative sent again. The practitioner's rulings
+(2026-11-28 and 2026-11-29): the server writes the number; a proposal is a bid for it; and a bid
+that lost is offered again only after its seat has read what landed, with a note.
+
+- **The server names and numbers a proposal's narrative.** Append it with `domain='meta/log'` and
+  `slug=''`: it is written at `meta/log/<next_seq>.md` with that `seq`. A `slug` or `seq` the seat
+  sends is not used, and the answer says so when it differed. So a client on the earlier skill,
+  which sends both, keeps working, and can no longer send a wrong number.
+- **A proposal holds one narrative.** Appending it again replaces it in the same commit.
+- **The narrative is the proposal's bid** for that number. `proposal_list` returns each open
+  proposal's `bid` (the number, the narrative's path, the proposal's hash, and `stale`), `bids`
+  (the open proposals grouped by number) and `next_seq`. `proposal_preview` returns `bid` too.
+- **A bid is stale when another proposal lands at its number.** A stale bid is not staged, as
+  before: the stage refuses it before a code is used. A plain append of its narrative is refused
+  too, with the fix.
+- **New call, `proposal_rebid(proposal_id, note)`: a stale bid is offered again.** The server moves
+  the narrative to canon's next number as it is; nothing is typed again. It needs a reconcile with
+  canon's tip, the proposal's creator, and a note that says what the seat read and whether the
+  proposal changed. The note is kept on the narrative's envelope as `offered_again`, so it lands in
+  canon with the log entry; the preview and the stage's answer show it. This is the 30th tool.
+- **`proposal_preview` gives a stale bid's creator what to read first,** as `since_bid`: the canon
+  the bid was made against, canon now, each land in between with its log entry and the place of
+  the creator's own reconcile report for it, and the entries those lands changed that the proposal
+  also touches.
+- **The proposal keeps its name.** The hash is the identity of the bid where the gate acts: a stage
+  pins one commit, and the land names it by its hash, as before.
+- A proposal from before this rule that holds a hand-numbered log entry, or two, is brought to one
+  narrative at canon's next number by `proposal_rebid`.
+- The switch that frees a scratch server from the reconcile requirement never frees a re-bid.
+- New `bids_test.py`; `rules_test.py` checks the rules alone (nineteen now).
+
 ### A seat's tick: declared once, and the next number is expected
 
 A seat declares its own clock and the server never moves it. Until now the server checked a tick's

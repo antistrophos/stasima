@@ -163,7 +163,8 @@ async def main():
         store.create_branch("refs/cap/proposals/p-behind", old_tip)
         lp = payload(await call("proposal_list"))
         assert lp["statuses"]["p-1"]["status"] == "landed", lp["statuses"]["p-1"]
-        assert lp["statuses"]["p-behind"] == {"status": "open", "lands_behind": 1}, lp["statuses"]["p-behind"]
+        # (it holds no narrative, so it has made no bid)
+        assert lp["statuses"]["p-behind"] == {"status": "open", "lands_behind": 1, "bid": None}, lp["statuses"]["p-behind"]
         payload(await call("canon_reconcile", seat="r2", body="Read the new principle; adjusting."))
         assert not err(await call("proposal_append_entry", seat="r2", proposal_id="p-2", domain="practice",
                                   slug="principle2", body="another", op_id="pr2")), "propose allowed after re-reconcile"

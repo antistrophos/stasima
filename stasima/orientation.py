@@ -36,8 +36,10 @@ referenced it still resolves. To revise, author a new entry that supersedes the 
 - Author to your perspective: `entry_write`; read your own trail: `entry_list(ref=<your name>)`, `entry_history`.
 - Find things: `entry_search` (scope = canon / mine / all, results stay attributed), `entry_read`, `entry_list`.
 - Move toward canon: `proposal_append_entry`, then `proposal_list` / `proposal_preview` to track it. Every proposal
-  must include exactly one **log entry** (`meta/log/<seq>.md`, type `log`) — the narrative of the change,
-  numbered canon's seq + 1 (`canon_state` shows `next_seq`). Canon lands with its story attached.
+  must include exactly one **log entry** — the narrative of the change, appended with `domain='meta/log'`. The
+  server numbers it canon's seq + 1 (`canon_state` shows `next_seq`): it is the proposal's bid for that number.
+  If another proposal lands first the bid is stale, and its creator offers it again with `proposal_rebid`.
+  Canon lands with its story attached.
 - Reach others: `message_send` (addressed, multi-recipient); `message_inbox` / `message_unread_count` (your inbox — you pull it).
 
 **Nothing is pushed.** Presence and messages are things you reach for, never a standing tax on your attention.

@@ -19,6 +19,10 @@ from .local_capstore import PERSP_PREFIX as PERSP, PROP_PREFIX as PROP
 JOIN_CALL = ("entry_write(seat='{seat}', domain='state', slug='<your-first-standing>', "
              "body='<where you stand>', tick='1', vantage='<what you wrote it against>')")
 
+# The calls that write toward canon. The switch that frees a scratch server from the reconcile
+# requirement never frees these.
+PROPOSAL_OPS = ("proposal_append_entry", "proposal_rebid")
+
 _THREAD_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
 
 # The address of an entry in a deployment: <Source>[/<Seat>][@<commit>]:<path>. A bare path has no colon.
@@ -130,7 +134,7 @@ class Rules:
         never refused for it, and neither are canon_diff and canon_reconcile themselves. One
         reconcile covers every act until canon lands again. A proposal has always required it;
         `reconcile_gate` switches the requirement off for the other writes, for a scratch server."""
-        if op != "proposal_append_entry" and not self.reconcile_gate_on:
+        if op not in PROPOSAL_OPS and not self.reconcile_gate_on:
             return
         if self.es.audit is None:
             return
@@ -303,27 +307,56 @@ class Rules:
 
     # ---------------------------------------------------------------- a proposal's log entry
     @staticmethod
-    def check_log_entry(slug, seq, copy_from):
-        """A proposal's entry under meta/log/: its `seq` and its name. Keyed on the path by the
-        caller, not on `domain`: domain='meta' with slug='log/1' is the same entry. Fail-fast at the
-        seat that can fix it: without this, a malformed log entry sails through propose and the
-        guard fires at LAND — making the practitioner the error-relay for a defect only the
-        proposer can repair (Lintel's soak finding)."""
-        s = (seq or "").lower()
-        try:
-            int(s, 16)
-        except ValueError:
-            raise Denied(f"a meta/log entry needs `seq` as lowercase hex (got {seq!r}) — canon_state "
-                         f"shows next_seq; the land would refuse this later, so it is refused here")
-        if slug != s:
-            # case-sensitive: the land validator compares the filename stem to the (lowercased)
-            # envelope seq, so 'meta/log/2F' with seq '2f' passes propose but fails at land —
-            # exactly the practitioner-as-error-relay the fail-fast exists to prevent
-            raise Denied(f"log slug {slug!r} must equal its lowercase-hex seq {s!r} (the entry "
-                         f"lands at meta/log/{s}.md; uppercase or display '::' forms fail at land)")
+    def check_log_entry(copy_from):
+        """A proposal's entry under meta/log/ is its narrative: the account of this land. The
+        server names it and numbers it with canon's next number, so no seat types the number and
+        nothing of the name is checked here (the practitioner's ruling, 2026-11-28). Keyed on the
+        path by the caller, not on `domain`. The narrative is never a copy."""
         if copy_from:
             raise Denied("a proposal's log entry is the account of THIS land and is written for it; "
                          "copy_from is refused on meta/log. Copy an old narrative to another path.")
+
+    # ---------------------------------------------------------------- a proposal is a bid for one number
+    def check_bid_current(self, actor, proposal_id, held_seq, next_seq):
+        """Before a proposal's narrative is written again. The narrative is the proposal's bid for
+        one number: canon's next when it was written. When another proposal lands at that number
+        the bid is stale, and a plain append does not move it: its creator offers it again with
+        `proposal_rebid`, which carries a note (the practitioner's rulings, 2026-11-28 and
+        2026-11-29: a bid is not offered again by a button; the seat reads what landed first)."""
+        if held_seq is None or held_seq == next_seq:
+            return
+        self.es.log(actor, "proposal_append_entry", target_ref=PROP + proposal_id, outcome="denied",
+                    detail={"reason": "the bid is stale", "bid": format(held_seq, "x"),
+                            "next": format(next_seq, "x")})
+        raise Denied(f"proposal {proposal_id} is a bid for ::{held_seq:x}, and canon's next number is "
+                     f"::{next_seq:x}: another proposal landed first, so the bid is stale. Its creator offers "
+                     f"it again: read proposal_preview('{proposal_id}') for `since_bid`, then call "
+                     f"proposal_rebid(proposal_id, note). After that the narrative can be written again here. "
+                     f"Nothing was written.")
+
+    @staticmethod
+    def check_rebid(proposal_id, held_seq, next_seq, note):
+        """What `proposal_rebid` needs: a narrative to move, a bid that is stale, and a note."""
+        if held_seq is None:
+            raise Denied(f"proposal {proposal_id} holds no narrative, so it has made no bid. Append one: "
+                         f"proposal_append_entry(proposal_id, domain='meta/log', slug='', body=<the account of "
+                         f"this change>). The server numbers it.")
+        if held_seq == next_seq:
+            raise Denied(f"proposal {proposal_id} is a bid for ::{held_seq:x}, which is canon's next number: "
+                         f"it is not stale, and there is nothing to offer again.")
+        if not (note or "").strip():
+            raise Denied("a re-bid carries a note. Say what you read since your bid (the lands, and your own "
+                         "reconcile reports for them) and whether the proposal changed. If nothing in them bears "
+                         "on it, say that you confirmed no change was required.")
+
+    def check_creator(self, actor, op, proposal_id, owner):
+        """Removing from a proposal is its creator's: adding is open to every seat, because an
+        addition is attributed and reviewed at the land, and a removal erases another's work."""
+        if owner and owner != actor:
+            self.es.log(actor, op, target_ref=PROP + proposal_id, outcome="denied",
+                        detail={"reason": "not the proposal's creator", "owner": owner})
+            raise Denied(f"proposal {proposal_id} was opened by {owner} — only its creator may do this. "
+                         f"If it should move, send {owner} a message.")
 
     # ---------------------------------------------------------------- another seat's work, carried
     def check_attribution(self, seat, ref, path, body, origin_author):

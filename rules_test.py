@@ -39,12 +39,9 @@ for bad in ("", "-lead", "Upper", "has space", "x" * 65, "under_score"):
 print("2. thread: lower-case letters, digits and hyphens, 64 at most, never a leading hyphen")
 
 # ---- 3. a proposal's log entry
-assert refused(Rules.check_log_entry, "2f", "2f", "") is None
-assert refused(Rules.check_log_entry, "2f", "2F", "") is None       # the seq is read in lower case
-assert "lowercase hex" in refused(Rules.check_log_entry, "x", "", "")
-assert "must equal its lowercase-hex seq" in refused(Rules.check_log_entry, "2F", "2f", "")
-assert "copy_from is refused on meta/log" in refused(Rules.check_log_entry, "2f", "2f", "Old:meta/log/1.md")
-print("3. log entry: a hex seq, a name equal to it, and never a copy")
+assert refused(Rules.check_log_entry, "") is None                   # its name and number are the server's
+assert "copy_from is refused on meta/log" in refused(Rules.check_log_entry, "Old:meta/log/1.md")
+print("3. log entry: the server names and numbers it; it is never a copy")
 
 # ---- 4. no copy under state/
 assert refused(Rules.check_copy_not_state, "", "state/x.md") is None
@@ -351,4 +348,24 @@ assert [(row[1], row[3]) for row in es8.rows] == [
 print("18. tick: declared once; the next is the first free number after the last written, and any other is warned "
       "about once; a written path keeps its tick")
 
-print("\nOK -- eighteen rules, each checked alone.")
+# ---- 19. a proposal is a bid for one number
+es9 = _Store(git)
+r9 = Rules(es9)
+assert refused(r9.check_bid_current, "Wren", "p-1", None, 3) is None        # no narrative yet
+assert refused(r9.check_bid_current, "Wren", "p-1", 3, 3) is None           # the bid is for canon's next number
+said = refused(r9.check_bid_current, "Wren", "p-1", 2, 3)
+assert "is a bid for ::2" in said and "canon's next number is ::3" in said and "proposal_rebid(proposal_id, note)" in said, said
+assert es9.rows[-1] == ("Wren", "proposal_append_entry", "denied", "the bid is stale"), es9.rows
+assert "holds no narrative" in refused(Rules.check_rebid, "p-1", None, 3, "a note")
+assert "it is not stale" in refused(Rules.check_rebid, "p-1", 3, 3, "a note")
+for empty in ("", "   ", None):
+    assert "a re-bid carries a note" in refused(Rules.check_rebid, "p-1", 2, 3, empty), empty
+assert refused(Rules.check_rebid, "p-1", 2, 3, "read ::2; no change required") is None
+assert refused(r9.check_creator, "Wren", "proposal_rebid", "p-1", "Wren") is None
+assert refused(r9.check_creator, "Wren", "proposal_rebid", "p-1", None) is None      # no commit of its own yet
+assert "was opened by Bram" in refused(r9.check_creator, "Wren", "proposal_rebid", "p-1", "Bram")
+assert es9.rows[-1] == ("Wren", "proposal_rebid", "denied", "not the proposal's creator"), es9.rows
+assert "reconcile with current canon" in refused(off.require_reconciled, "Nova", "proposal_rebid")   # never freed
+print("19. bid: a stale one is not rewritten by an append; a re-bid needs a narrative, a stale bid, a note and the creator")
+
+print("\nOK -- nineteen rules, each checked alone.")

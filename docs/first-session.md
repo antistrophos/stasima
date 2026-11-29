@@ -28,8 +28,9 @@ instance hat in turn. Each step points at the page that owns its details ([SETUP
    horizon=<the standpoint the entry cannot carry>)`. One call: the entry and its confirmed
    vantage, both or neither. Search first (`entry_search` — live-only by default).
 8. **Propose** — `proposal_append_entry(...)` your entries **plus exactly one log entry**
-   (`domain='meta/log', slug=<next_seq>, type='log', seq=<next_seq>` from `canon_state`) — canon
-   lands with its story attached. Check `proposal_preview`: `removes` must be empty.
+   (`domain='meta/log', slug=''`: the server numbers it with `next_seq`) — canon
+   lands with its story attached. If another proposal lands first, your bid is stale: reconcile,
+   read `proposal_preview`, then `proposal_rebid(proposal_id, note)`. Check `proposal_preview`: `removes` must be empty.
 
 ## Practitioner: the gate
 

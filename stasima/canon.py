@@ -188,7 +188,8 @@ def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:
     if len(logs) != 1:
         raise ValueError(
             f"a proposal must contain exactly one log entry under {LOG_DIR} — found {len(logs)} "
-            f"({logs or 'none'}); author it with proposal_append_entry(domain='meta/log', slug='<seq>', type='log', seq='<seq>')")
+            f"({logs or 'none'}); append its narrative with proposal_append_entry(domain='meta/log', "
+            f"slug='', body=<the account of this change>), and the server numbers it")
     path = logs[0]
     env, _ = entry_store.read_at(store, prepared.candidate_oid, path)
     seq = str(env.get("seq", "")).lower()
@@ -203,7 +204,9 @@ def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:
     if n != expected:
         raise ValueError(
             f"log entry is {seq_display(n)} but canon is at {seq_display(current)} — expected {seq_display(expected)}. "
-            f"Re-pull (canon_diff), reconcile, renumber the log entry, and retract the stale one (proposal_retract_path).")
+            f"The proposal is a bid for {seq_display(n)}, and the bid is stale. Its creator offers it again: "
+            f"reconcile (canon_diff, then canon_reconcile), read proposal_preview for `since_bid`, then call "
+            f"proposal_rebid(proposal_id, note).")
     # A land ADDS its log entry. The seq is the expected one, yet canon already holds this path:
     # the land that wrote it has no state tag (its tag step failed), so canon's seq did not advance
     # and the same number is expected twice. Landing now would rewrite that land's story.
@@ -216,7 +219,8 @@ def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:
         raise ValueError(
             f"canon already holds {path}, and a land never rewrites a log entry. The land that wrote it "
             f"has no state tag, so canon's seq is one behind. The practitioner sets the tag "
-            f"(OPERATIONS.md, Troubleshooting: a land prints a warning); then renumber this log entry.")
+            f"(OPERATIONS.md, Troubleshooting: a land prints a warning); then this proposal's creator "
+            f"offers it again (proposal_rebid).")
     return seq
 
 

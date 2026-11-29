@@ -71,11 +71,12 @@ cd0 = S0.apply(Principal(name="Scout"), Op("canon_diff", {}))
 assert cd0["logs"] == [] and cd0["logs_as_pointers"] == 5, cd0
 print("legenda relief      OK (bound 2: the two most recent narratives in full, three as pointers; bound 0: all pointers)")
 
-# ---- the registry is the surface: the wire's 29 minus whoami (the desk's own) minus the three
-# relay verbs (no airlock in this assembly) = 25; writes identified by their signature ----
-assert len(S.ops) == 25, sorted(S.ops)
+# ---- the registry is the surface: the wire's 30 minus whoami (the desk's own) minus the three
+# relay verbs (no airlock in this assembly) = 26; writes identified by their signature ----
+assert len(S.ops) == 26, sorted(S.ops)
 assert {"entry_write", "proposal_append_entry", "message_send", "vantage_write", "canon_reconcile", "canon_diff",
-        "message_mark_read", "proposal_retract_path", "proposal_close", "seat_announce"} <= S.writes, S.writes
+        "message_mark_read", "proposal_retract_path", "proposal_close", "proposal_rebid",
+        "seat_announce"} <= S.writes, S.writes
 assert "entry_read" not in S.writes and "seat_whoami" not in S.ops   # whoami is the desk's: it reports binding
 print(f"registry            OK ({len(S.ops)} ops, {len(S.writes)} writes; whoami stays at the desk)")
 

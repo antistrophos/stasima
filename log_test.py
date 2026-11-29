@@ -73,6 +73,7 @@ print("2. two log entries rejected        OK")
 p = make_proposal("p-wrongseq", {"practice/c.md": entry({"type": "kno", "title": "C", "status": "active"}, "c"),
                                  "meta/log/3e.md": log_entry("3e", "premature")})
 assert rejected(p, "::3e", "::3b", "::3c"), "seq mismatch must reject with both values"
+assert rejected(p, "the bid is stale", "proposal_rebid(proposal_id, note)"), "the refusal names the fix"
 print("3. wrong seq rejected w/ values    OK")
 
 # 4 + 6. first-ever land: seq 3c accepted; tag lands on the merge commit

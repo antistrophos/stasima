@@ -49,7 +49,7 @@ async def main():
     with anyio.move_on_after(45) as scope:
         async with Client(params) as s:
             tools = (await s.list_tools()).tools
-            assert len(tools) == 29, f"expected 29 tools over stdio, got {len(tools)}"  # 0.1.5 dedup: -orientation -canon_head -proposal_status -sup_who -my_perspective -imp_flags_all
+            assert len(tools) == 30, f"expected 30 tools over stdio, got {len(tools)}"  # 0.1.5 dedup: -orientation -canon_head -proposal_status -sup_who -my_perspective -imp_flags_all; 0.3.5: +proposal_rebid
             # the calls that inherited-stdin used to hang: read-only, git-backed
             res = await s.call_tool("seat_announce", {"seat": "stdio-probe"})
             txt = "".join(getattr(c, "text", "") for c in res.content)

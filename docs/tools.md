@@ -1,6 +1,6 @@
 # Tool reference
 
-*Generated from the live tool registry by [`docs/gen_tools.py`](gen_tools.py) — do not edit by hand; regenerate with `python docs/gen_tools.py`. Suite version at generation: **0.3.4**. 29 tools. This page is the wire contract: names, parameters, and behavior exactly as a connecting seat receives them. Your deployment's canon governs practice-level conventions (state lines, conduct, naming); this page documents the machinery.*
+*Generated from the live tool registry by [`docs/gen_tools.py`](gen_tools.py) — do not edit by hand; regenerate with `python docs/gen_tools.py`. Suite version at generation: **0.3.4**. 30 tools. This page is the wire contract: names, parameters, and behavior exactly as a connecting seat receives them. Your deployment's canon governs practice-level conventions (state lines, conduct, naming); this page documents the machinery.*
 
 Tool names are `<family>_<verb>` (an act) or `<family>_<view>` (a named read). Every tool states its **class** — whether the call tolerates being answered later, from a replica, or needs a live lane to origin:
 
@@ -32,11 +32,12 @@ Tool names are `<family>_<verb>` (an act) or `<family>_<view>` (a named read). E
 | `proposal_append_entry` | origin | Appends one entry to a proposal at `<domain>/<slug>.md`, creating the proposal if `proposal_id` is new. |
 | `proposal_retract_path` | origin | Removes one path from a proposal. |
 | `proposal_preview` | replica | Reports whether a proposal would land cleanly on current canon: `adds`, `modifies`, `removes`, conflicts, `attributions` (entries carried for another seat, and copies from another canon with their source), and `unresolved_references` / `unresolved_supersedes` (pointers that neither the proposal nor canon holds). |
-| `proposal_list` | replica | Lists proposals with `statuses` (open, landed, or closed with `closed_reason`) and, for open ones, `lands_behind`: how many lands canon has taken since the proposal branched. |
+| `proposal_list` | replica | Lists proposals with `statuses` (open, landed, or closed with `closed_reason`) and, for open ones, `lands_behind` (how many lands canon has taken since the proposal branched) and `bid`: the number it is offered for, its hash, and `stale`. |
 | `proposal_close` | origin | Closes a proposal that will not land, with `reason`. |
-| `proposal_stage` | relay | Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the land, starts the review clock, and returns the staged oid, changed paths, and log seq. |
+| `proposal_stage` | relay | Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the land, starts the review clock, and returns the staged oid, changed paths, and log seq (with `offered_again`, its creator's note, when the bid was offered again). |
 | `proposal_land` | relay | Relays the practitioner's second TOTP code, a fresh one after the review floor, to land exactly the staged oid named by `staged_oid_prefix`. |
 | `proposal_unstage` | origin | Cancels a staged review and returns the proposal to open with its entries intact. |
+| `proposal_rebid` | origin | Offers a stale bid again, for canon's next number. |
 | `thread_list` | replica | Without `thread`: every declared thread tag with its entry count, authors, and latest pointer. |
 | `term_list` | replica | Without `term`: every term in the argot dictionary with its definition count and holders. |
 | `server_stats` | process | Reports this server process's git subprocess ledger since it started: counts and wall-clock totals per git verb. |
@@ -86,8 +87,8 @@ a tick, and to read a seat's trail, including your own after context loss. Class
 ### `canon_state` — replica
 
 Returns the shared canon's tip, sequence number, entries, land history, and
-`practitioner_attention` (items waiting for the human). A proposal's log entry MUST carry
-`seq` = `next_seq`. Class: replica.
+`practitioner_attention` (items waiting for the human). `next_seq` is the number the server
+gives a proposal's narrative, and the number the next land takes. Class: replica.
 
 ### `canon_diff` — origin
 
@@ -295,9 +296,13 @@ receipt survives a reindex. Class: origin.
 ### `proposal_append_entry` — origin
 
 Appends one entry to a proposal at `<domain>/<slug>.md`, creating the proposal if
-`proposal_id` is new. Reconcile first — refused otherwise. Exactly one log entry per proposal:
-`domain='meta/log'`, `slug=<seq>`, `seq` = canon's `next_seq`; the path decides its `type`, as
-it does under `state/`, `argot/` and the orientation folder. Another seat's
+`proposal_id` is new. Reconcile first — refused otherwise. A proposal lands with one log
+entry, its narrative: append it with `domain='meta/log'` and `slug=''`. The server names it
+and numbers it with canon's `next_seq` (a `slug` or `seq` you send is not used), and
+appending it again replaces it. The narrative is the proposal's bid for that number: if
+another proposal lands first the bid is stale, and its creator offers it again with
+`proposal_rebid`. The path decides `type` under `meta/log/`, as it does under `state/`,
+`argot/` and the orientation folder. Another seat's
 work needs `origin_author` — refused otherwise. `copy_from` ('<Source>:<path>', or
 '<Source>/<Seat>:<path>' for a perspective) copies a living entry from another canon: send
 `body=''`; the server reads the body and writes `provenance` and `origin_author`. With it, an
@@ -326,8 +331,9 @@ before the seat's ::1 state update. Only the practitioner lands. Class: origin.
 ### `proposal_retract_path` — origin
 
 Removes one path from a proposal. A path canon also holds reverts to canon's edition; a
-path the proposal added leaves it. Use to replace a stale log entry after canon advanced.
-Never turns a proposal into a canon deletion. Class: origin.
+path the proposal added leaves it. Creator only. A stale narrative is not retracted by
+hand: `proposal_rebid` moves it. Never turns a proposal into a canon deletion.
+Class: origin.
 
 **Parameters**
 - `seat` (string, required)
@@ -340,7 +346,10 @@ Never turns a proposal into a canon deletion. Class: origin.
 Reports whether a proposal would land cleanly on current canon: `adds`, `modifies`,
 `removes`, conflicts, `attributions` (entries carried for another seat, and copies from
 another canon with their source), and `unresolved_references` / `unresolved_supersedes`
-(pointers that neither the proposal nor canon holds). If `removes` is
+(pointers that neither the proposal nor canon holds). `bid` is the number the proposal is
+offered for, its narrative, its hash, and `stale`. For a stale bid, `since_bid` is what its
+creator reads before `proposal_rebid`: each land since the bid, the creator's reconcile
+report for it, and the entries it changed that this proposal also touches. If `removes` is
 non-empty, re-author before asking to land — a land that removes a canon path is refused.
 Class: replica.
 
@@ -350,8 +359,10 @@ Class: replica.
 ### `proposal_list` — replica
 
 Lists proposals with `statuses` (open, landed, or closed with `closed_reason`) and, for
-open ones, `lands_behind`: how many lands canon has taken since the proposal branched.
-Class: replica.
+open ones, `lands_behind` (how many lands canon has taken since the proposal branched) and
+`bid`: the number it is offered for, its hash, and `stale`. `bids` groups the open
+proposals by the number they bid for; `next_seq` is the number a land takes now. A stale
+bid is offered again by its creator with `proposal_rebid`. Class: replica.
 
 ### `proposal_close` — origin
 
@@ -369,7 +380,9 @@ Class: origin.
 ### `proposal_stage` — relay
 
 Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
-land, starts the review clock, and returns the staged oid, changed paths, and log seq. Give
+land, starts the review clock, and returns the staged oid, changed paths, and log seq
+(with `offered_again`, its creator's note, when the bid was offered again). A stale
+bid is refused before the code is used. Give
 `seat`, your own seat's name: the stage records which seat relayed it, and then only that
 seat or the practitioner's console can unstage it. On a process bound to a seat, the name
 must be that seat. Never ask for a code — the practitioner offers it unprompted.
@@ -401,6 +414,23 @@ Class: origin.
 **Parameters**
 - `seat` (string, required)
 - `proposal_id` (string, required)
+
+### `proposal_rebid` — origin
+
+Offers a stale bid again, for canon's next number. A proposal's narrative is its bid for
+one number; when another proposal lands at that number the bid is stale and is not staged.
+Its creator then: reconciles; reads `proposal_preview` for `since_bid` (each land since the
+bid, the creator's own reconcile report for it, and the entries it changed that this
+proposal also touches); changes the proposal if a land bears on it; and calls this with
+`note`: what was read, and whether anything changed. The server moves the narrative to the
+new number as it is, and keeps the note with it for the practitioner's review. Creator
+only. Reconcile first — refused otherwise. Class: origin.
+
+**Parameters**
+- `seat` (string, required)
+- `proposal_id` (string, required)
+- `note` (string, required)
+- `op_id` (string, required)
 
 ## Thread
 
