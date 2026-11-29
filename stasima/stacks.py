@@ -35,6 +35,7 @@ from .search import find_entries
 from . import lexical
 from .authz import Denied
 from . import entry_store                                # the one module that knows an entry's stored form
+from .rules import Rules, JOIN_CALL                      # what a call must pass before storage
 from .orientation import build_orientation               # practice-agnostic machinery + practice slots
 from .canon import LOG_DIR, CHAT_ERA_FREEZE, canon_seq, seq_display, proposal_statuses, close_proposal
 from .provenance import CopySources, last_address, source_name   # copy_from: a body read from another canon
@@ -148,6 +149,14 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     _log, _pin = es.log, es.pin
     _exists, _blob_at = es.exists, es.blob_at
     _canon_cursor, _reconciled_cursor = es.canon_cursor, es.reconciled_cursor
+
+    # The rules: what a call must pass before storage is asked for anything (`rules.py`). Bound here
+    # under the names this module has always called them by.
+    rules = Rules(es, authz=authz, airlock=airlock, join_gate=join_gate)
+    _authz, _check_thread, _name_collision = rules.authz_check, rules.check_thread, rules.name_collision
+    _joined, _join_gate, _require_reconciled = rules.joined, rules.join_gate, rules.require_reconciled
+    _check_immutable, _check_not_staged = rules.check_immutable, rules.check_not_staged
+    _closed_reason, _check_not_closed = rules.closed_reason, rules.check_not_closed
 
     def persp_ref(iid): return PERSP + iid
     def prop_ref(pid): return PROP + pid
@@ -274,88 +283,12 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         blob = _blob_at(tip, path)
         return entry_store.parse(blob) if blob is not None else None
 
-    _THREAD_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
-
-    def _check_thread(tag):
-        # Ref-safe by construction: a reserved tag must never mint a name the future thread-ref
-        # registry (first-open-wins via ref creation, scry via the ref namespace) cannot hold.
-        # Lowercase alnum + hyphens, starts alphanumeric, max 64. The VALUE semantics stay unruled
-        # (reserve-the-field-rule-the-values); only the form is structure.
-        if not tag or len(tag) > 64 or tag[0] == "-" or not set(tag) <= _THREAD_CHARS:
-            raise Denied(f"thread= must be a ref-safe tag (lowercase a-z, 0-9, hyphens; starts "
-                         f"alphanumeric; max 64), got {tag!r} — the tag becomes a ref name when the "
-                         f"thread registry lands, and a form it cannot hold would poison the reservation")
-
-    def _name_collision(name):
-        """An existing perspective whose name case-insensitively equals `name` but differs in exact
-        casing — a drift that would FORK identity, since names are case-sensitive everywhere in v1
-        (perspective ref, inbox recipient, cursor). Returns the existing canonical name, or None.
-        (Full case-normalization lands with identity-binding in 1.1; this is the v1 loud-not-silent guard.)"""
-        low = name.casefold()
-        for r in store.list_refs(PERSP):
-            existing = r.name[len(PERSP):]
-            if existing != name and existing.casefold() == low:
-                return existing
-        return None
-
     def _write(ref, path, build, author, op_id, *, index=True):
-        # The rule runs here; the commit and the index run in the entry store, in that order. A name
-        # that differs from a seat's only in case would fork an identity, so it never reaches git.
-        # `build(tip)` returns the entries to write as (path, envelope, body) triples.
-        if ref.startswith(PERSP):
-            clash = _name_collision(author)
-            if clash:
-                _log(author, "name_collision", target_ref=ref, outcome="denied", detail={"existing": clash})
-                raise Denied(f"a perspective '{clash}' already exists; '{author}' differs only in case "
-                             f"and would FORK your identity (names are case-sensitive). "
-                             f"Call seat_announce again as '{clash}' and use that exact string — one name, forever.")
+        # The rule, then storage: the name check runs before anything reaches git, and the entry
+        # store commits and then indexes. `build(tip)` returns the entries to write as
+        # (path, envelope, body) triples.
+        rules.check_name(ref, author)
         return es.write(ref, path, build, author, op_id, index=index)
-
-    def _authz(actor, op, ref=None, path=None):
-        if authz is None:
-            return
-        try:
-            authz.check(actor, op, ref, path)
-        except Denied as e:
-            _log(actor, op, target_ref=ref, target_path=path, outcome="denied", detail={"msg": str(e)})
-            raise
-
-    _joined_cache = set()   # seats known to have joined — a join is never undone
-
-    def _joined(seat):
-        """A seat has joined once its perspective holds any entry other than a reconcile report.
-        For a seat arriving after the join gate, that first entry is its ::1 state update; a seat
-        from before the gate has entries already and is never gated."""
-        if seat in _joined_cache:
-            return True
-        ref = persp_ref(seat)
-        if not store.resolve_ref(ref):
-            return False
-        for p in store.list_paths(ref):
-            if not p.startswith("state/reconciled-"):
-                _joined_cache.add(seat)
-                return True
-        return False
-
-    JOIN_CALL = ("entry_write(seat='{seat}', domain='state', slug='<your-first-standing>', "
-                 "body='<where you stand>', tick='1', vantage='<what you wrote it against>')")
-
-    def _join_gate(seat, op, *, domain=None, tick=""):
-        """The join. A seat's first write to its perspective is its ::1 state update; until it is
-        written, every other write is refused with the join call in the refusal. Reads, canon_diff,
-        and canon_reconcile stay open — the new ability first, then the rest (the practitioner's
-        rule, 2026-09-06)."""
-        if not join_gate or _joined(seat):
-            return
-        if op == "entry_write" and domain == "state":
-            try:
-                if int(tick, 16) == 1:
-                    return
-            except ValueError:
-                pass
-        raise Denied(f"{seat} has no state label yet — a seat's first write is its ::1 state update, "
-                     f"and {op} opens after it. Write it: {JOIN_CALL.format(seat=seat)}. Reads, "
-                     f"canon_diff, and canon_reconcile are open now.")
 
     def _diff_order(path):
         # meta/log/<hex>.md sorts by its sequence VALUE (git's lexical order put ::10 before ::2 —
@@ -367,56 +300,11 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 pass
         return (1, 0, path)
 
-    def _check_immutable(actor, tip, path, new_body):
-        # bodies are immutable; a same-path write with a different body must supersede to a new slug.
-        # Keyed to the CAS attempt's tip (not the live ref): the guard's conclusion and the commit's
-        # precondition hold on the SAME oid, so a concurrent commit cannot slip a body change between
-        # the check and the write — the CAS fails instead, and the retry re-runs this guard.
-        old = _blob_at(tip, path)
-        if old is not None:
-            old_body = entry_store.parse(old)[1]
-            if old_body.strip() != new_body.strip():
-                _log(actor, "entry_write", target_path=path, outcome="denied",
-                     detail={"reason": "body immutable; supersede to a new slug"})
-                raise Denied(f"{path} exists and an entry's body never changes — write a new slug that "
-                         f"carries supersedes=['{path}'], then re-write {path} unchanged with "
-                         f"status='superseded' and superseded_by=[<the new path>]")
-
-    def _check_not_staged(proposal_id):
-        # a staged proposal is frozen for review — the airlock's chamber must hold exactly what was staged
-        if airlock is not None and airlock.state(proposal_id)["state"] == "staged":
-            raise Denied(f"proposal {proposal_id} is staged for review and frozen — the practitioner lands it, "
-                         f"or call proposal_unstage, or let the stage expire")
-
-    def _closed_reason(proposal_id):
-        # a proposal's closure is its tip commit's `close:` subject — terminal for SEAT operations
-        # only (the gate stays sovereign: the practitioner may still land or discard anything)
-        sub = store.tip_subject(prop_ref(proposal_id))
-        return sub[len("close: "):] if sub.startswith("close: ") else None
-
-    def _check_not_closed(proposal_id):
-        reason = _closed_reason(proposal_id)
-        if reason is not None:
-            raise Denied(f"proposal {proposal_id} is closed ({reason}) — closed is final for seats; "
-                         f"open a new proposal (the practitioner may still land or discard the closed one)")
-
     def _attention():
         # count of unread practitioner-recipient messages; delivery is conduct-convention, this is just the field
         if not has_map or audit is None:
             return None
         return len([m for m in index.inbox("practitioner") if not audit.is_read("practitioner", m.path)])
-
-    def _require_reconciled(actor):
-        # reaching into shared space (propose) requires you've reconciled with CURRENT canon first
-        if audit is None:
-            return
-        tip = store.resolve_ref(store.canon_ref)
-        if tip is None:
-            return
-        if not _exists(persp_ref(actor), f"state/reconciled-{tip[:12]}.md"):
-            _log(actor, "proposal_append_entry", target_ref=store.canon_ref, outcome="denied",
-                 detail={"reason": "not reconciled with current canon", "canon_tip": tip})
-            raise Denied(f"reconcile with current canon {tip[:12]} first (canon_diff, then canon_reconcile)")
 
     def _orientation():
         # static override if provided (e.g. tests); otherwise render machinery + practice slots from canon
@@ -476,23 +364,11 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         path = f"{domain}/{slug}.md"
         _authz(seat, "entry_write", ref, path)
         _binding_stamp = principal.stamp
-        if tick:
-            # form + scope are structure (the shapes accepted at write); the VALUE is the seat's —
-            # never compared to prose or counted against history (declarations govern)
-            tick = tick.lower().lstrip(":")
-            if domain != "state":
-                raise Denied("tick is allowed on state/ entries only (two-clock conventions v3, clause 5) — "
-                             "declare the tick on a state/ entry, or drop the field")
-            try:
-                int(tick, 16)
-            except ValueError:
-                raise Denied(f"tick= must be a hex seq (e.g. '1a' — lowercase, no '::'), got {tick!r}")
+        tick = rules.check_tick(tick, domain)
         _join_gate(seat, "entry_write", domain=domain, tick=tick)
         if thread:
             _check_thread(thread)
-        if copy_from and path.startswith("state/"):
-            raise Denied("a state update is your own statement of where you stand; copy_from is refused "
-                         "under state/. Write it yourself, and name the old one in its body if it matters.")
+        rules.check_copy_not_state(copy_from, path)
         replay = _replayed(ref, path, op_id) if copy_from else None
         copied = None
         if replay is not None:
@@ -713,24 +589,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         _require_reconciled(seat)
         if path.startswith(LOG_DIR):
             # keyed on the path, not on `domain`: domain='meta' with slug='log/1' is the same entry
-            # fail-fast at the seat that can fix it: without this, a malformed log entry sails
-            # through propose and the guard fires at LAND — making the practitioner the error-relay
-            # for a defect only the proposer can repair (Lintel's soak finding)
-            s = (seq or "").lower()
-            try:
-                int(s, 16)
-            except ValueError:
-                raise Denied(f"a meta/log entry needs `seq` as lowercase hex (got {seq!r}) — canon_state "
-                             f"shows next_seq; the land would refuse this later, so it is refused here")
-            if slug != s:
-                # case-sensitive: the land validator compares the filename stem to the (lowercased)
-                # envelope seq, so 'meta/log/2F' with seq '2f' passes propose but fails at land —
-                # exactly the practitioner-as-error-relay the fail-fast exists to prevent
-                raise Denied(f"log slug {slug!r} must equal its lowercase-hex seq {s!r} (the entry "
-                             f"lands at meta/log/{s}.md; uppercase or display '::' forms fail at land)")
-            if copy_from:
-                raise Denied("a proposal's log entry is the account of THIS land and is written for it; "
-                             "copy_from is refused on meta/log. Copy an old narrative to another path.")
+            rules.check_log_entry(slug, seq, copy_from)
         replay = _replayed(ref, path, op_id) if copy_from else None
         copied = None
         if replay is not None:
@@ -751,30 +610,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                              + (f"written by {lineage[1]!r}" if lineage[1] else "and its source names no author")
                              + ". Leave origin_author out; the server writes what the source records.")
             origin_author = lineage[1]
-        if index is not None and not lineage:
-            # the cross-propose attribution guard: carrying another seat's work toward canon is a
-            # legitimate flow (curation) — carrying it SILENTLY is not. Two axes, both facts: the
-            # path already under another name, or the verbatim body anywhere. Refusing silence is
-            # structure; judging paraphrase-credit stays usage (meta/machinery-structure-instance-usage).
-            matched = {}                                     # author -> exemplar path
-            for a in index.authors_of(path):
-                if a and a != seat:
-                    matched.setdefault(a, path)
-            for a, p in index.authors_of_body(body).items():
-                if a and a != seat:
-                    matched.setdefault(a, p)
-            if matched and not origin_author:
-                who = "; ".join(f"{a} ({p})" for a, p in sorted(matched.items()))
-                _log(seat, "proposal_append_entry", target_ref=ref, target_path=path, outcome="denied",
-                     detail={"reason": "cross-propose without origin_author", "matched": sorted(matched)})
-                raise Denied(f"this content already exists under another seat's name — {who}. Carrying "
-                             f"another seat's work toward canon requires origin_author=<seat> (attribution "
-                             f"rides the envelope; the practitioner sees both names when landing). "
-                             f"Silent reattribution is refused.")
-            if origin_author and matched and origin_author not in matched:
-                raise Denied(f"origin_author={origin_author!r} contradicts the record that triggered the "
-                             f"guard — the matched author(s): {sorted(matched)}. Name the seat the content "
-                             f"actually belongs to.")
+        if not lineage:
+            rules.check_attribution(seat, ref, path, body, origin_author)
         if thread:
             _check_thread(thread)
         envelope = _authored_envelope(type, title, slug, status=status, tags=tags, references=references,
@@ -1101,23 +938,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 _authz(seat, "vantage_write", ref, path)
                 _join_gate(seat, "vantage_write")
                 _binding_stamp = principal.stamp
-                # A vantage is the writer's own look inward, joined to the entry the writer sent: it is
-                # worth something only beside the entry it was written after. A seat has authority over
-                # its own branch, and that includes the vantages on its entries; a position on another
-                # seat's entry is an entry on the writer's own branch (the practitioner's ruling,
-                # 2026-11-28). So both kinds are refused on an entry the writer did not author. A path
-                # no seat holds is let through as before: nobody's entry is spoken for.
-                if entry and has_map:
-                    authors = index.authors_of(entry)
-                    if authors and seat not in authors:
-                        _log(seat, "vantage_write", target_path=path, op_id=op_id, outcome="denied",
-                             detail={"reason": "vantage on another's entry", "entry": entry, "kind": kind,
-                                     "authors": sorted(authors)})
-                        raise Denied(f"{entry} is not your entry: its author is {', '.join(sorted(authors))}. "
-                                     f"A vantage is your own context on your own entry. To take a position "
-                                     f"on this one, write an entry of your own that references it and give "
-                                     f"that entry its vantage (entry_write with vantage=). To change its "
-                                     f"author's mind, send a message.")
+                rules.check_vantage_entry(seat, entry, path, op_id, kind)
                 cursor = _canon_cursor(seat) or ""        # shared primitive: server-sourced canon-state
                 vantage = "confirmed" if kind == "confirmed" else f"reconstructed-by-{seat}-from-record"
                 envelope = {"type": "vap", "title": title or f"vantage on {entry}", "status": "active",

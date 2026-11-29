@@ -1,0 +1,198 @@
+# SPDX-License-Identifier: Apache-2.0
+"""
+The rules, tested as rules: each one called directly, with no server, no git and no client.
+
+The handlers' tests reach these same rules through tool calls. This file is the other half: a rule
+is a named piece that takes what it needs and either returns or refuses with the fix, so it can be
+checked alone. The rules that read storage are given a small stand-in for the entry store.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from stasima.authz import Denied
+from stasima.entries import compose_entry
+from stasima.rules import Rules, JOIN_CALL
+
+
+def refused(fn, *args, **kw):
+    try:
+        fn(*args, **kw)
+    except Denied as e:
+        return str(e)
+    return None
+
+
+# ---- 1. the declared tick: its form and its place
+assert Rules.check_tick("", "practice") == ""                      # no tick is no declaration
+assert Rules.check_tick("::1A", "state") == "1a"                   # stored lower case, no '::'
+assert Rules.check_tick("2f", "state") == "2f"
+assert "state/ entries only" in refused(Rules.check_tick, "1", "practice")
+assert "hex seq" in refused(Rules.check_tick, "one", "state")
+print("1. tick: stored in lower case; refused outside state/ and when it is not hex")
+
+# ---- 2. the thread tag's form
+assert refused(Rules.check_thread, "evros") is None and refused(Rules.check_thread, "multi-canon-2") is None
+for bad in ("", "-lead", "Upper", "has space", "x" * 65, "under_score"):
+    assert "ref-safe tag" in refused(Rules.check_thread, bad), bad
+print("2. thread: lower-case letters, digits and hyphens, 64 at most, never a leading hyphen")
+
+# ---- 3. a proposal's log entry
+assert refused(Rules.check_log_entry, "2f", "2f", "") is None
+assert refused(Rules.check_log_entry, "2f", "2F", "") is None       # the seq is read in lower case
+assert "lowercase hex" in refused(Rules.check_log_entry, "x", "", "")
+assert "must equal its lowercase-hex seq" in refused(Rules.check_log_entry, "2F", "2f", "")
+assert "copy_from is refused on meta/log" in refused(Rules.check_log_entry, "2f", "2f", "Old:meta/log/1.md")
+print("3. log entry: a hex seq, a name equal to it, and never a copy")
+
+# ---- 4. no copy under state/
+assert refused(Rules.check_copy_not_state, "", "state/x.md") is None
+assert refused(Rules.check_copy_not_state, "Old:practice/x.md", "practice/x.md") is None
+assert "refused under state/" in refused(Rules.check_copy_not_state, "Old/Wren:state/s1.md", "state/s1.md")
+print("4. copy: refused under state/")
+
+
+# ---- the rules that read storage, over a stand-in
+class _Ref:
+    def __init__(self, name):
+        self.name = name
+
+
+class _Git:
+    canon_ref = "refs/heads/main"
+
+    def __init__(self):
+        self.refs = {"refs/heads/main": "c" * 40}
+        self.paths = {}          # ref -> [paths]
+        self.subjects = {}       # ref -> tip subject
+
+    def list_refs(self, prefix):
+        return [_Ref(n) for n in self.refs if n.startswith(prefix)]
+
+    def resolve_ref(self, ref):
+        return self.refs.get(ref)
+
+    def list_paths(self, ref):
+        return self.paths.get(ref, [])
+
+    def tip_subject(self, ref):
+        return self.subjects.get(ref, "")
+
+
+class _Index:
+    def __init__(self, by_path=None, by_body=None):
+        self.by_path, self.by_body = by_path or {}, by_body or {}
+
+    def authors_of(self, path):
+        return set(self.by_path.get(path, ()))
+
+    def authors_of_body(self, body):
+        return dict(self.by_body.get(body, {}))
+
+
+class _Store:
+    """What the rules ask of the entry store."""
+    def __init__(self, git, index=None, audit=object()):
+        self.store, self.index_db, self.audit = git, index, audit
+        self.has_map = index is not None
+        self.rows, self.blobs, self.held = [], {}, set()
+
+    def log(self, actor, op, **kw):
+        self.rows.append((actor, op, kw.get("outcome"), (kw.get("detail") or {}).get("reason")))
+
+    def exists(self, ref, path):
+        return (ref, path) in self.held
+
+    def blob_at(self, tip, path):
+        return self.blobs.get((tip, path))
+
+
+P = "refs/cap/perspectives/"
+
+# ---- 5. a name that differs only in case
+git = _Git()
+git.refs[P + "Wren"] = "a" * 40
+es = _Store(git)
+rules = Rules(es)
+assert rules.name_collision("wren") == "Wren" and rules.name_collision("Wren") is None
+assert refused(rules.check_name, P + "Wren", "Wren") is None
+assert "FORK your identity" in refused(rules.check_name, P + "wren", "wren")
+assert refused(rules.check_name, "refs/cap/proposals/p-1", "wren") is None      # a proposal's name is not a seat
+assert es.rows == [("wren", "name_collision", "denied", None)], es.rows
+print("5. name: a casing that differs from a seat's is refused before a write, and the refusal is audited")
+
+# ---- 6. the join
+git.paths[P + "Wren"] = ["state/reconciled-abc.md"]
+assert rules.joined("Wren") is False, "a reconcile report alone is not a join"
+said = refused(rules.join_gate, "Wren", "message_send")
+assert "no state label yet" in said and JOIN_CALL.format(seat="Wren") in said, said
+assert refused(rules.join_gate, "Wren", "entry_write", domain="state", tick="1") is None
+assert "no state label yet" in refused(rules.join_gate, "Wren", "entry_write", domain="state", tick="2")
+assert "no state label yet" in refused(rules.join_gate, "Wren", "entry_write", domain="practice", tick="")
+git.paths[P + "Wren"].append("state/first-standing.md")
+assert rules.joined("Wren") is True and refused(rules.join_gate, "Wren", "message_send") is None
+assert refused(Rules(es, join_gate=False).join_gate, "Nobody", "message_send") is None
+print("6. join: only a state/ entry with tick 1 passes before it; after it everything opens")
+
+# ---- 7. reconcile before reaching into canon
+es2 = _Store(git)
+r2 = Rules(es2)
+assert "reconcile with current canon cccccccccccc first" in refused(r2.require_reconciled, "Wren")
+assert es2.rows[-1][3] == "not reconciled with current canon"
+es2.held.add((P + "Wren", "state/reconciled-cccccccccccc.md"))
+assert refused(r2.require_reconciled, "Wren") is None
+assert refused(Rules(_Store(git, audit=None)).require_reconciled, "Wren") is None      # no audit log, no cursor to ask
+print("7. reconcile: refused until the seat holds a report for canon's tip")
+
+# ---- 8. a body never changes
+es3 = _Store(git)
+es3.blobs[("tip1", "practice/x.md")] = compose_entry({"type": "kno", "title": "X", "status": "active"}, "the body").encode()
+r3 = Rules(es3)
+assert refused(r3.check_immutable, "Wren", "tip1", "practice/x.md", "the body") is None
+assert refused(r3.check_immutable, "Wren", "tip1", "practice/x.md", "  the body\n") is None      # same text
+assert refused(r3.check_immutable, "Wren", "tip1", "practice/new.md", "anything") is None
+assert "an entry's body never changes" in refused(r3.check_immutable, "Wren", "tip1", "practice/x.md", "another body")
+print("8. body: the same text may be written again; a different one is refused with the two-write fix")
+
+# ---- 9. another seat's work, carried
+idx = _Index(by_path={"technical/a.md": {"Hesper"}}, by_body={"hesper's words": {"Hesper": "technical/a.md"}})
+es4 = _Store(git, idx)
+r4 = Rules(es4)
+assert refused(r4.check_attribution, "Wren", "refs/p", "technical/mine.md", "my own words", "") is None
+assert "already exists under another seat's name" in refused(r4.check_attribution, "Wren", "refs/p", "technical/a.md", "x", "")
+assert "already exists under another seat's name" in refused(r4.check_attribution, "Wren", "refs/p", "technical/b.md", "hesper's words", "")
+assert refused(r4.check_attribution, "Wren", "refs/p", "technical/a.md", "hesper's words", "Hesper") is None
+assert "contradicts the record" in refused(r4.check_attribution, "Wren", "refs/p", "technical/a.md", "x", "Lintel")
+assert refused(r4.check_attribution, "Hesper", "refs/p", "technical/a.md", "hesper's words", "") is None
+assert refused(Rules(_Store(git)).check_attribution, "Wren", "refs/p", "technical/a.md", "x", "") is None   # no index
+print("9. attribution: the path or the same body under another name needs origin_author, and the right one")
+
+# ---- 10. whose entry a vantage is on
+assert refused(r4.check_vantage_entry, "Hesper", "technical/a.md", "vantages/v.md", "v", "confirmed") is None
+for kind in ("confirmed", "reconstructed"):
+    said = refused(r4.check_vantage_entry, "Wren", "technical/a.md", "vantages/v.md", "v", kind)
+    assert "is not your entry: its author is Hesper" in said and "send a message" in said, said
+assert refused(r4.check_vantage_entry, "Wren", "technical/nobody-holds-this.md", "vantages/v.md", "v", "confirmed") is None
+assert refused(r4.check_vantage_entry, "Wren", "", "vantages/v.md", "v", "confirmed") is None
+print("10. vantage: either kind is refused on an entry another seat wrote; a path nobody holds passes")
+
+# ---- 11. a proposal's state
+git.subjects["refs/cap/proposals/p-1"] = "close: superseded by p-2"
+git.subjects["refs/cap/proposals/p-2"] = "KIP practice/x.md"
+assert rules.closed_reason("p-1") == "superseded by p-2" and rules.closed_reason("p-2") is None
+assert "is closed (superseded by p-2)" in refused(rules.check_not_closed, "p-1")
+assert refused(rules.check_not_closed, "p-2") is None
+
+
+class _Airlock:
+    def state(self, pid):
+        return {"state": "staged" if pid == "p-2" else "open"}
+
+
+assert "staged for review and frozen" in refused(Rules(es, airlock=_Airlock()).check_not_staged, "p-2")
+assert refused(Rules(es, airlock=_Airlock()).check_not_staged, "p-1") is None
+assert refused(rules.check_not_staged, "p-2") is None                    # no airlock, nothing is ever staged
+print("11. proposal: a closed one and a staged one are refused to seats")
+
+print("\nOK -- eleven rules, each checked alone.")
