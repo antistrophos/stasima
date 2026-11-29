@@ -10,6 +10,8 @@ The layer below is the entry store (`entry_store.EntryStore`): git, the map inde
 The layer above is the stacks: each handler asks these rules, then asks storage, then shapes the
 answer. The rules moved here unchanged from the stacks' one function, where they were closures.
 """
+import re
+
 from . import entry_store
 from .authz import Denied
 from .local_capstore import PERSP_PREFIX as PERSP, PROP_PREFIX as PROP
@@ -19,16 +21,21 @@ JOIN_CALL = ("entry_write(seat='{seat}', domain='state', slug='<your-first-stand
 
 _THREAD_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
 
+# The address of an entry in a deployment: <Source>[/<Seat>][@<commit>]:<path>. A bare path has no colon.
+_ADDRESS = re.compile(r"^(?P<source>[A-Za-z0-9_-]+)(?:/(?P<seat>[^@:/]+))?(?:@(?P<commit>[0-9a-f]{7,64}))?:(?P<path>[^:]+)$")
+
 
 class Rules:
     def __init__(self, es: entry_store.EntryStore, *, authz=None, airlock=None, join_gate: bool = True,
-                 reconcile_gate: bool = True):
+                 reconcile_gate: bool = True, copies=None, deployment_name: str = ""):
         self.es = es
         self.store = es.store
         self.authz = authz
         self.airlock = airlock
         self.join_gate_on = join_gate
         self.reconcile_gate_on = reconcile_gate
+        self.copies = copies                    # the canons this deployment copies from, to check an address
+        self.deployment_name = deployment_name
         self._joined_cache = set()   # seats known to have joined — a join is never undone
 
     # ---------------------------------------------------------------- who may do what
@@ -311,3 +318,54 @@ class Rules:
                              f"messages/<its op_id>.md, or leave `supersedes` out.")
             out.append(p)
         return out
+
+    # ---------------------------------------------------------------- pointers that do not resolve
+    def unresolved(self, ref, pointers):
+        """What the server finds for each pointer that does not resolve: {pointer: finding}, empty
+        when all resolve. A pointer is a path as an envelope holds it (`references`, `supersedes`, a
+        message's `coordinates`), or the address of an entry in another deployment.
+
+        REPORTED, never refused. A proposal may name an entry it has not appended yet, and a seat
+        may name an entry it writes next. But an envelope cannot be changed afterwards, so the
+        writer is told at once: a mistyped pointer is otherwise found by the first reader to
+        follow it. A bare path resolves on the ref being written or in canon; it never names
+        another seat's perspective."""
+        out = {}
+        where = "your perspective" if ref.startswith(PERSP) else "this proposal"
+        for raw in pointers or []:
+            if not isinstance(raw, str) or not raw.strip():
+                continue
+            m = _ADDRESS.match(raw)
+            if m:
+                finding = self._unresolved_address(raw, **m.groupdict())
+            else:
+                p = raw if raw.endswith(".md") else raw + ".md"
+                if self.es.exists(ref, p) or self.es.exists(self.store.canon_ref, p):
+                    continue
+                finding = f"No entry at this path on {where} or in canon."
+                seats = sorted(a for a in (self.es.index_db.authors_of(p) if self.es.index_db is not None else ()) if a)
+                if seats:
+                    finding += (f" A seat holds an entry at this path on its own perspective: {', '.join(seats)}. "
+                                f"A bare path names your own entry or canon's, never another seat's.")
+                held = self.copies.holders(p) if self.copies is not None else []
+                if held:
+                    finding += f" A canon this deployment copies from holds it: name it by its address, {held[0]}."
+            if finding:
+                out[raw] = finding
+        return out
+
+    def _unresolved_address(self, raw, source, seat, commit, path):
+        p = path if path.endswith(".md") else path + ".md"
+        if self.deployment_name and source == self.deployment_name:
+            local = (PERSP + seat) if seat else self.store.canon_ref
+            if commit:
+                return None if self.es.blob_at(commit, p) is not None else f"This deployment holds no entry there at {commit[:12]}."
+            return None if self.es.exists(local, p) else "This deployment holds no entry at that address."
+        known = self.copies.names() if self.copies is not None else []
+        if source not in known:
+            return (f"It names {source!r}, which is not this deployment and not a canon it copies from "
+                    f"(copy sources: {known or 'none'}), so the server cannot check it.")
+        got = self.copies.holds(source, seat, commit, p)
+        if got is None:
+            return f"The source {source} could not be read, so the server cannot check it."
+        return None if got else f"The source {source} holds no entry at that address."

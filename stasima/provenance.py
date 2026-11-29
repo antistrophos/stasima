@@ -209,6 +209,18 @@ class CopySources:
                 continue                     # a source that is gone or unreadable names nothing
         return out
 
+    def holds(self, source: str, seat, commit, path: str):
+        """Whether `source` holds an entry at `path`: in its canon, on `seat`'s perspective, or at one
+        `commit`. None when the source is not one of this deployment's, or cannot be read."""
+        if source not in self._dirs:
+            return None
+        try:
+            store = self._store(source)
+            at = commit or store.resolve_ref(PERSP_PREFIX + seat if seat else store.canon_ref)
+            return at is not None and self._envelope(store, at, path) is not None
+        except (CapStoreError, OSError):
+            return None
+
     def read(self, copy_from: str) -> Copied:
         source, seat, path = parse_copy_from(copy_from)
         if source not in self._dirs:

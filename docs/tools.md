@@ -31,7 +31,7 @@ Tool names are `<family>_<verb>` (an act) or `<family>_<view>` (a named read). E
 | `message_mark_read` | origin | Marks one message read for the seat by appending a read receipt to the audit log. |
 | `proposal_append_entry` | origin | Appends one entry to a proposal at `<domain>/<slug>.md`, creating the proposal if `proposal_id` is new. |
 | `proposal_retract_path` | origin | Removes one path from a proposal. |
-| `proposal_preview` | replica | Reports whether a proposal would land cleanly on current canon: `adds`, `modifies`, `removes`, conflicts, and `attributions` (entries carried for another seat, and copies from another canon with their source). |
+| `proposal_preview` | replica | Reports whether a proposal would land cleanly on current canon: `adds`, `modifies`, `removes`, conflicts, `attributions` (entries carried for another seat, and copies from another canon with their source), and `unresolved_references` / `unresolved_supersedes` (pointers that neither the proposal nor canon holds). |
 | `proposal_list` | replica | Lists proposals with `statuses` (open, landed, or closed with `closed_reason`) and, for open ones, `lands_behind`: how many lands canon has taken since the proposal branched. |
 | `proposal_close` | origin | Closes a proposal that will not land, with `reason`. |
 | `proposal_stage` | relay | Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the land, starts the review clock, and returns the staged oid, changed paths, and log seq. |
@@ -119,6 +119,8 @@ under `state/` the server sets `type` to `state`.
 `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
 entry from another canon: send `body=''`; the server reads the body and writes `provenance`.
 With it, an empty `domain` and `slug` keep the source's path; give both to rename the copy.
+A `references` or `supersedes` path that does not resolve is written, and returned in
+`unresolved_references` / `unresolved_supersedes` with what the server found.
 Reconcile first — refused otherwise. A seat's first write is its ::1 state update; other
 writes are refused until then. Class: origin.
 
@@ -237,7 +239,8 @@ entry's vantages. `detail='full'` adds each vantage's `body`. After context loss
 Sends a message to one or more seats: an entry under `messages/` on the sender's
 perspective, indexed into each recipient's inbox. A recipient is an exact seat name: a
 name that differs from a seat's only in case is refused; a name no seat holds is sent and
-returned in `no_seat`. `coordinates` lists entry paths the message points to.
+returned in `no_seat`. `coordinates` lists entry paths the message points to; one that
+does not resolve is returned in `unresolved_coordinates`.
 `supersedes` retires the sender's own earlier message; any other path is refused.
 `thread` chains it to declared work. Reconcile first — refused otherwise. Refused before
 the seat's ::1 state update. Class: origin.
@@ -327,8 +330,9 @@ Never turns a proposal into a canon deletion. Class: origin.
 ### `proposal_preview` — replica
 
 Reports whether a proposal would land cleanly on current canon: `adds`, `modifies`,
-`removes`, conflicts, and `attributions` (entries carried for another seat, and copies from
-another canon with their source). If `removes` is
+`removes`, conflicts, `attributions` (entries carried for another seat, and copies from
+another canon with their source), and `unresolved_references` / `unresolved_supersedes`
+(pointers that neither the proposal nor canon holds). If `removes` is
 non-empty, re-author before asking to land — a land that removes a canon path is refused.
 Class: replica.
 

@@ -227,4 +227,34 @@ for bad in (["messages/t1.md"], ["messages/never.md"], ["practice/x.md"], ["mess
     assert "not an earlier message you sent" in refused(r5.check_message_supersedes, "Wren", bad, *A2), bad
 print("13. supersedes: only the sender's own earlier message; anything else is refused")
 
-print("\nOK -- thirteen rules, each checked alone.")
+# ---- 14. pointers that do not resolve: reported, never refused
+class _Copies:
+    def names(self):
+        return ["Old"]
+
+    def holders(self, path):
+        return [f"Old:{path}"] if path == "practice/in-old.md" else []
+
+    def holds(self, source, seat, commit, path):
+        return path == "practice/in-old.md" and not seat
+
+
+es6 = _Store(git5, _Index(by_path={"practice/brams.md": {"Bram"}}))
+es6.held.update({(P + "Wren", "practice/mine.md"), ("refs/heads/main", "practice/seed.md"),
+                 (P + "Bram", "practice/brams.md")})
+r6 = Rules(es6, copies=_Copies(), deployment_name="New")
+assert r6.unresolved(P + "Wren", None) == {} and r6.unresolved(P + "Wren", []) == {}
+assert r6.unresolved(P + "Wren", ["practice/mine", "practice/seed.md", "Old:practice/in-old.md",
+                                   "New:practice/seed.md", "New/Bram:practice/brams.md"]) == {}
+got = r6.unresolved(P + "Wren", ["practice/typo.md", "practice/brams.md", "practice/in-old.md",
+                                 "Old:practice/gone.md", "Elsewhere:x/y.md", "New/Bram:practice/gone.md"])
+assert got["practice/typo.md"] == "No entry at this path on your perspective or in canon.", got
+assert "on its own perspective: Bram" in got["practice/brams.md"], got
+assert "name it by its address, Old:practice/in-old.md" in got["practice/in-old.md"], got
+assert got["Old:practice/gone.md"] == "The source Old holds no entry at that address.", got
+assert "not a canon it copies from" in got["Elsewhere:x/y.md"], got
+assert "This deployment holds no entry at that address" in got["New/Bram:practice/gone.md"], got
+assert "on this proposal or in canon" in r6.unresolved("refs/cap/proposals/p-1", ["practice/typo.md"])["practice/typo.md"]
+print("14. pointers: each one that does not resolve comes back with what the server found; nothing is refused")
+
+print("\nOK -- fourteen rules, each checked alone.")

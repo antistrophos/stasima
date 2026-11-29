@@ -152,7 +152,16 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
 
     # The rules: what a call must pass before storage is asked for anything (`rules.py`). Bound here
     # under the names this module has always called them by.
-    rules = Rules(es, authz=authz, airlock=airlock, join_gate=join_gate, reconcile_gate=reconcile_gate)
+    rules = Rules(es, authz=authz, airlock=airlock, join_gate=join_gate, reconcile_gate=reconcile_gate,
+                  copies=copies, deployment_name=deployment_name)
+
+    def _report_unresolved(out, ref, **pointers):
+        # pointers that do not resolve are written and SAID, never refused (rules.unresolved)
+        for field, values in pointers.items():
+            found = rules.unresolved(ref, values)
+            if found:
+                out[f"unresolved_{field}"] = found
+        return out
     _authz, _check_thread, _name_collision = rules.authz_check, rules.check_thread, rules.name_collision
     _joined, _join_gate, _require_reconciled = rules.joined, rules.join_gate, rules.require_reconciled
     _check_immutable, _check_not_staged = rules.check_immutable, rules.check_not_staged
@@ -356,6 +365,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
         entry from another canon: send `body=''`; the server reads the body and writes `provenance`.
         With it, an empty `domain` and `slug` keep the source's path; give both to rename the copy.
+        A `references` or `supersedes` path that does not resolve is written, and returned in
+        `unresolved_references` / `unresolved_supersedes` with what the server found.
         Reconcile first — refused otherwise. A seat's first write is its ::1 state update; other
         writes are refused until then. Class: origin."""
         seat = principal.name   # the desk resolved WHO; the record carries the name
@@ -454,7 +465,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         if vap_path:
             vap_env = vap_holder["env"]
             out["folded"] = {"path": vap_path, "kind": "confirmed", "canon_state": vap_env["canon_state"]}
-        return out
+        return _report_unresolved(out, ref, references=references, supersedes=supersedes)
 
     # ---------------------------------------------------------------- read
     @op("replica")
@@ -654,7 +665,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         if envelope.get("provenance"):
             out["copy_of"] = _copy_of(envelope["provenance"])
             out["provenance"] = envelope["provenance"]
-        return out
+        return _report_unresolved(out, ref, references=references, supersedes=supersedes)
 
     @op("origin")
     def proposal_retract_path(principal, proposal_id: str, path: str, op_id: str) -> dict:
@@ -701,18 +712,24 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     @op("replica")
     def proposal_preview(proposal_id: str) -> dict:
         """Reports whether a proposal would land cleanly on current canon: `adds`, `modifies`,
-        `removes`, conflicts, and `attributions` (entries carried for another seat, and copies from
-        another canon with their source). If `removes` is
+        `removes`, conflicts, `attributions` (entries carried for another seat, and copies from
+        another canon with their source), and `unresolved_references` / `unresolved_supersedes`
+        (pointers that neither the proposal nor canon holds). If `removes` is
         non-empty, re-author before asking to land — a land that removes a canon path is refused.
         Class: replica."""
         summary = store.preview_merge(prop_ref(proposal_id))
         pref = prop_ref(proposal_id)
         attributions = {}
+        unresolved = {"references": {}, "supersedes": {}}
         for p in summary.changed_paths:
             try:
                 env, _ = entry_store.read(store, pref, p)
             except (PathNotFound, RefNotFound):
                 continue
+            for field in unresolved:        # against the proposal as it stands and canon: what a land would hold
+                found = rules.unresolved(pref, env.get(field))
+                if found:
+                    unresolved[field][p] = found
             copy_of = _copy_of(env.get("provenance"))
             if env.get("origin_author") or copy_of:
                 hist = store.history(pref, p)
@@ -729,7 +746,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 # the delta, but a canon-removal claim is only meaningful on the candidate basis
                 "delta_basis": "proposal-since-base" if conflicted else "candidate",
                 "would_remove_canon": bool(summary.removed) and not conflicted,
-                "attributions": attributions}
+                "attributions": attributions,
+                "unresolved_references": unresolved["references"],
+                "unresolved_supersedes": unresolved["supersedes"]}
 
     @op("process")
     def server_stats() -> dict:
@@ -837,7 +856,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 """Sends a message to one or more seats: an entry under `messages/` on the sender's
                 perspective, indexed into each recipient's inbox. A recipient is an exact seat name: a
                 name that differs from a seat's only in case is refused; a name no seat holds is sent and
-                returned in `no_seat`. `coordinates` lists entry paths the message points to.
+                returned in `no_seat`. `coordinates` lists entry paths the message points to; one that
+                does not resolve is returned in `unresolved_coordinates`.
                 `supersedes` retires the sender's own earlier message; any other path is refused.
                 `thread` chains it to declared work. Reconcile first — refused otherwise. Refused before
                 the seat's ::1 state update. Class: origin."""
@@ -879,7 +899,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                     out["note"] = (f"no seat here is named {', '.join(repr(n) for n in no_seat)}. The message "
                                    f"is sent and waits in that inbox until a seat arrives under exactly that "
                                    f"name. If you meant a seat that is here, seat_list returns the names.")
-                return out
+                return _report_unresolved(out, ref, coordinates=coordinates)
 
             @op("replica")
             def message_inbox(seat: str, unread_only: bool = True) -> dict:
