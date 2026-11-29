@@ -37,7 +37,8 @@ from .authz import Denied
 from . import entry_store                                # the one module that knows an entry's stored form
 from .rules import Rules, JOIN_CALL                      # what a call must pass before storage
 from .orientation import build_orientation               # practice-agnostic machinery + practice slots
-from .canon import LOG_DIR, CHAT_ERA_FREEZE, canon_seq, seq_display, proposal_statuses, close_proposal
+from .canon import (LOG_DIR, STATE_TAGS, CHAT_ERA_FREEZE, canon_seq, seq_display, proposal_statuses,
+                    close_proposal)
 from .provenance import CopySources, last_address, source_name   # copy_from: a body read from another canon
 
 
@@ -294,6 +295,44 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         blob = _blob_at(tip, path)
         return entry_store.parse(blob) if blob is not None else None
 
+    def _seq_at(oid):
+        """Canon's seq at commit `oid`, or None when the server cannot say: the state tag that
+        names the commit, or canon's own seq when the commit is canon's tip (before any land the
+        tip carries no tag, and its seq is the origin)."""
+        if not oid:
+            return None
+        for r in store.list_refs(STATE_TAGS):
+            if r.oid == oid:
+                try:
+                    return int(r.name[len(STATE_TAGS):], 16)
+                except ValueError:
+                    pass
+        return canon_seq(store, seq_origin) if oid == store.resolve_ref(store.canon_ref) else None
+
+    def _standing(seat, tip):
+        """Where a seat stands, as the `tick` field holds it at commit `tip` of its perspective:
+        `last_tick`, `next_tick`, and `state_line`, the line the orientation asks a seat to end its
+        turns with. The server fills in the form; it declares nothing. The number is the seat's own
+        last declaration, and a label declared in prose only is not in it. The canon clock is the
+        canon the seat last reconciled with. Before a seat's first tick the line is the canon clock
+        alone, as the orientation gives it."""
+        trail = rules.tick_trail(tip)
+        out = {}
+        own = ""
+        if trail["last"]:
+            n, path = trail["last"]
+            out["last_tick"] = {"tick": format(n, "x"), "path": path}
+            out["next_tick"] = format(trail["next"], "x")
+            own = f" ::{n:x} ({tip[:7]})"
+        cursor = _reconciled_cursor(seat)
+        if cursor:
+            seq = _seq_at(cursor)
+            at = f" @ {deployment_name or 'Stasima'}" + (f" {seq_display(seq)}" if seq is not None else "")
+            out["state_line"] = f"{seat}{own}{at} ({cursor[:7]})"
+        elif own:
+            out["state_line"] = f"{seat}{own}"
+        return out
+
     def _write(ref, path, build, author, op_id, *, index=True):
         # The rule, then storage: the name check runs before anything reaches git, and the entry
         # store commits and then indexes. `build(tip)` returns the entries to write as
@@ -358,11 +397,15 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                    supersedes: list[str] | None = None, status: str = "active",
                    superseded_by: list[str] | None = None,
                    vantage: str = "", vantage_title: str = "", tick: str = "",
-                   thread: str = "", copy_from: str = "") -> dict:
+                   thread: str = "", copy_from: str = "", tick_after: str = "") -> dict:
         """Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
         body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
         unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
-        was written against, same commit. `tick` (under `state/` only) declares the seat's state label.
+        was written against, same commit. `tick` (under `state/` only) declares the seat's state
+        label, and the answer carries the `state_line`. A number the seat has declared is refused.
+        The next number is the first after the seat's last tick; any other is refused with the last
+        and the next, and accepted when sent again with `tick_after` = the last tick. A tick is
+        declared at an entry's first write and never changes after.
         The path decides `type` under `state/`, `argot/` and the orientation folder; elsewhere leave
         it out, or give a type this deployment has. `status` is `active` or `superseded`.
         `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
@@ -380,6 +423,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         _authz(seat, "entry_write", ref, path)
         _binding_stamp = principal.stamp
         tick = rules.check_tick(tick, domain)
+        tick_after = rules.check_tick_after(tick, tick_after)
         _require_reconciled(seat, "entry_write")      # reconcile, then the join: the taught order
         _join_gate(seat, "entry_write", domain=domain, tick=tick)
         if thread:
@@ -406,10 +450,18 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             envelope.update(_binding_stamp)
         vap_path = f"vantages/{op_id}-vap.md" if vantage else None
         vap_holder = {}
+        ticked = {}
 
         def build(btip):
             # per-tip work, re-run on a CAS retry: guard + pins + composition all keyed to `btip`
             _check_immutable(seat, btip, path, body)
+            # the seat's own trail holds a new tick; a path written again keeps the tick it has
+            kept, confirmed = rules.check_tick_declared(seat, btip, path, tick, tick_after)
+            if kept:
+                envelope["tick"] = kept
+            else:
+                envelope.pop("tick", None)
+            ticked.update(tick=kept, after=confirmed)
             _keep_provenance(envelope, btip, path, body)
             _pin(envelope, seat, btip)
             entries = [(path, envelope, body)]
@@ -456,6 +508,10 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                                    "to fold, author under a new op_id")
             return out
         detail = {"folded": vap_path} if vap_path else None
+        if ticked.get("after"):       # a tick that was not the next number, confirmed against the last
+            detail = dict(detail or {}, tick=ticked["tick"], tick_after=ticked["after"])
+        if ticked.get("tick"):        # a state update: hand back the line the seat now ends its turns with
+            out.update(_standing(seat, r.oid))
         if envelope.get("provenance"):
             if copied:
                 detail = dict(detail or {}, copy_of=copied.address)
@@ -1146,8 +1202,10 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         @op("replica")
         def seat_state(seat: str) -> dict:
             """Returns one seat's trail and standing: perspective tip, state entries, `ticks` (the state
-            labels the seat declared), `canon_cursor`, `current_with_canon`. Use to read a seat's trail,
-            including your own after context loss. Class: replica."""
+            labels the seat declared), `last_tick` and `next_tick` (the tick declared most recently, and
+            the number a new state update takes), `state_line` (the line to end a turn with, filled in
+            from the `tick` field), `canon_cursor`, `current_with_canon`. Read it before you declare
+            a tick, and to read a seat's trail, including your own after context loss. Class: replica."""
             ref = persp_ref(seat)
             tip = store.resolve_ref(ref)
             states = [p for p in (store.list_paths(ref) if tip else []) if p.startswith("state/")]
@@ -1155,7 +1213,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             env = index.envelopes_for(ref) if index is not None else {}
             ticks = {p: env[p]["tick"] for p in states if env.get(p, {}).get("tick")}
             return {"seat": seat, "perspective_tip": tip, "state_entries": states,
-                    "ticks": ticks,
+                    "ticks": ticks, **_standing(seat, tip),
                     "canon_cursor": cursor, "current_with_canon": cursor == store.resolve_ref(store.canon_ref)}
 
         # (0.1.5 dedup: `sup_who` removed — seat_list carries the roster AND per-seat

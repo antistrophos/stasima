@@ -107,6 +107,26 @@ class EntryStore:
         except (PathNotFound, RefNotFound):
             return False
 
+    def ticks_at(self, tip):
+        """The state labels a perspective's entries carry in the `tick` field at commit `tip`, as
+        (tick, path) pairs in the order the entries were first written, oldest first. A reconcile
+        report never carries one. Read from git at that commit and not from the map, so a guard
+        that asks holds on the same commit its write is checked against. A label declared in prose
+        only is not here: the field is all the server reads."""
+        if tip is None:
+            return []
+        out = []
+        for path in self.store.added_paths(tip, "state/"):
+            if path.startswith("state/reconciled-") or not path.endswith(".md"):
+                continue
+            blob = self.blob_at(tip, path)
+            if blob is None:
+                continue
+            tick = str(parse(blob)[0].get("tick") or "").lower().lstrip(":")
+            if tick:
+                out.append((tick, path))
+        return out
+
     # ---- the audit log ----
     def log(self, actor, op, **kw):
         if self.audit is not None:
