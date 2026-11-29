@@ -19,6 +19,45 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### A land holds the pair: two rules at the stage and at the land
+
+In the first deployment's canon one retirement landed six lands after its successor; for those six
+canon states a read of the old entry returned it as live. And once a retirement also changed 13
+lines of the entry's body, which the console's preview showed the same way as any retirement. The
+practitioner's rule (2026-11-21, taken as designed on 2026-11-28): an entry is retired in the same
+land as its successor. Two rules now run on the tree a land would make, at the stage before a code
+is used and again inside the land, for both ways to land.
+
+- **Rule A, the pair, in both directions.** For every edge that touches a path the land adds or
+  changes: a `supersedes` edge between two entries is answered by the old entry's `superseded_by`,
+  which holds exactly that one path; an entry the land retires names exactly one successor, an
+  entry in the land whose `supersedes` names it; following `superseded_by` from it reaches a living
+  entry and meets no path twice; and no entry names itself.
+- **Rule B, nothing else changes.** A path canon holds is the same, byte for byte, in the tree the
+  land would make. The one exception is a retirement: two envelope lines, as `retires` writes them.
+  An entry canon holds as retired never changes again.
+- **A land adds no entry under `messages/` or `vantages/`.**
+- **What this closes:** a successor that lands without its retirement; a second living successor
+  of one entry; a retirement that names an entry which does not supersede it, or two entries, or a
+  chain that leads nowhere; a body changed at a held path; an envelope rebuilt by the two-write
+  form; a retirement undone.
+- **`proposal_append_entry` refuses an append at a path canon holds,** with the fix: the new
+  edition goes to a new path with `retires`. So the two-write form ends inside a proposal; it
+  still works on a seat's own perspective. It also refuses the domains `messages/` and `vantages/`.
+- **Both previews run the rules.** `proposal_preview` and the console's preview return
+  `would_refuse` (each refusal with its fix), `retires` (each retirement, with the retired entry's
+  author and the seat that proposes it), and `open_supersedes` (each `supersedes` edge the land
+  adds to a path that is not there: outside rule A, and permanent once landed). The console prints
+  "retires X, superseded by Y" with both names, and does not offer a land the rules refuse. When
+  the merge conflicts the rules are not run.
+- **A land prepared on an earlier canon is refused first,** as "canon moved since this land was
+  prepared": every other check reads the candidate against canon's tip.
+- The rules bind new lands. An entry pair that landed before them is not checked again unless a
+  land touches it.
+- A proposal open when this ships that carries a two-append retirement is refused at the stage,
+  with the fix; its seat retracts the old path and appends the successor again with `retires`.
+- New `land_rules_test.py`; `rules_test.py` checks the append rule alone (twenty-one rules now).
+
 ### One write supersedes whole: `retires`
 
 To supersede an entry a seat made two writes: the new entry, then the old entry sent again with

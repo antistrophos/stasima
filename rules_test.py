@@ -402,4 +402,16 @@ assert [row[3] for row in es10.rows] == ["retires: the old path is not on the pe
                                          "retires: the entry is already superseded"], es10.rows
 print("20. retires: its form; the old entry must be on the ref written, as canon held it at the cut, and not yet retired")
 
-print("\nOK -- twenty rules, each checked alone.")
+# ---- 21. where a proposal may write
+es11 = _Store(git)
+r11 = Rules(es11)
+assert refused(r11.check_proposal_path, "Wren", "p-1", "practice/new.md", False) is None
+said = refused(r11.check_proposal_path, "Wren", "p-1", "practice/held.md", True)
+assert "canon holds practice/held.md" in said and "retires=['practice/held.md']" in said, said
+for under in ("messages/m.md", "vantages/v.md"):
+    assert "a proposal holds no entry under messages/ or vantages/" in refused(r11.check_proposal_path, "Wren", "p-1", under, False)
+assert [row[3] for row in es11.rows] == ["canon holds the path", "a proposal holds no message or vantage",
+                                         "a proposal holds no message or vantage"], es11.rows
+print("21. a proposal's path: not one canon holds, and not a message or a vantage")
+
+print("\nOK -- twenty-one rules, each checked alone.")

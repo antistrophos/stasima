@@ -38,7 +38,7 @@ from . import entry_store                                # the one module that k
 from .rules import Rules, JOIN_CALL                      # what a call must pass before storage
 from .orientation import build_orientation               # practice-agnostic machinery + practice slots
 from .canon import (LOG_DIR, STATE_TAGS, CHAT_ERA_FREEZE, canon_seq, seq_display, proposal_statuses,
-                    close_proposal)
+                    close_proposal, land_rules_report)
 from .provenance import CopySources, last_address, source_name   # copy_from: a body read from another canon
 
 
@@ -798,7 +798,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         empty `domain` and `slug` keep the source's path; give both to rename the copy.
         `retires` names the entries this one retires: the same commit adds them to its `supersedes`
         and retires each (its `status` and `superseded_by`; nothing else of it changes, and you do
-        not send its body). It acts on an entry canon holds, or one this proposal added. Refused
+        not send its body). It acts on an entry canon holds, or one this proposal added. An append
+        at a path canon holds is refused: a land changes nothing there, so a new edition goes to a
+        new path with `retires`. Refused
         before the seat's ::1 state update. Only the practitioner lands. Class: origin."""
         seat = principal.name   # the desk resolved WHO; the record carries the name
         ref = prop_ref(proposal_id)
@@ -826,6 +828,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         _require_reconciled(seat)
         retires = rules.check_retires(path, retires)
         supersedes = _with_retires(supersedes, retires)
+        if not is_log:
+            rules.check_proposal_path(seat, proposal_id, path, _exists(store.canon_ref, path))
         if is_log:
             rules.check_log_entry(copy_from, retires)
             held_bid = _bid(proposal_id)
@@ -1029,7 +1033,11 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         (pointers that neither the proposal nor canon holds). `bid` is the number the proposal is
         offered for, its narrative, its hash, and `stale`. For a stale bid, `since_bid` is what its
         creator reads before `proposal_rebid`: each land since the bid, the creator's reconcile
-        report for it, and the entries it changed that this proposal also touches. If `removes` is
+        report for it, and the entries it changed that this proposal also touches. `would_refuse`
+        lists what the land rules refuse, each with its fix (an entry is retired in the same land as
+        its successor; a land changes nothing else at a path canon holds); `retires` lists each
+        retirement with both names; `open_supersedes` lists each `supersedes` edge to a path that is
+        not there, which is permanent once landed. These three are absent when the merge conflicts. If `removes` is
         non-empty, re-author before asking to land — a land that removes a canon path is refused.
         Class: replica."""
         summary = store.preview_merge(prop_ref(proposal_id))
@@ -1065,6 +1073,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                "unresolved_references": unresolved["references"],
                "unresolved_supersedes": unresolved["supersedes"]}
         out.update(_bid_report(proposal_id, since=True))
+        out.update(land_rules_report(store, pref, summary))
         return out
 
     @op("process")
