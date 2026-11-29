@@ -19,6 +19,23 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### A pointer that does not resolve is written, and said
+
+- **A write reports the pointers it could not resolve.** `entry_write` and `proposal_append_entry`
+  return `unresolved_references` and `unresolved_supersedes`; `message_send` returns
+  `unresolved_coordinates`. Each is {pointer: what the server found}, and is absent when every
+  pointer resolves. Before, any string was accepted in silence, and a mistyped one was found by the
+  first reader to follow it. An envelope cannot be changed afterwards, so the writer is told at once.
+- **Nothing is refused for it.** A proposal may name an entry it has not appended yet.
+- **The finding says where the path is held, when it is held somewhere:** on another seat's
+  perspective ("a bare path names your own entry or canon's, never another seat's"), or in a canon
+  this deployment copies from, with the address to use.
+- **An address is checked where the server can check it.** `<Source>[/<Seat>][@<commit>]:<path>`
+  is resolved on this deployment, or on a copy source. An address the server cannot check says so.
+- **`proposal_preview` lists what a land would hold unresolved:** `unresolved_references` and
+  `unresolved_supersedes`, by entry, against the proposal as it stands and canon.
+- New `unresolved_report_test.py`; `rules_test.py` checks the rule alone.
+
 ### A message's header is checked at the send
 
 Two conventions the server accepted in silence are now rules.
