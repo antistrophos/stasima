@@ -193,7 +193,7 @@ class EntryStore:
         multi-file build is the atomic-fold carrier: entry and vantage land together or not at all."""
         for attempt in range(2):
             tip = self.store.resolve_ref(ref)
-            changes = {p: c.encode() for p, c in build(tip).items()}
+            changes = {p: (None if c is None else c.encode()) for p, c in build(tip).items()}   # None removes a path
             try:
                 return self.store.commit(ref, changes, f"KIP {path}",
                                          Identity(author), expected_parent=tip, op_id=op_id)
@@ -209,18 +209,25 @@ class EntryStore:
 
         A replayed op wrote nothing, so nothing is indexed: its rows already exist. `index=False`
         is for a ref the map does not hold (a proposal). The audit row is the caller's and is
-        written after this returns: git first, then the map, then the audit log."""
+        written after this returns: git first, then the map, then the audit log.
+
+        A triple whose envelope is None removes its path in the same commit. Only a proposal uses
+        it, to move its narrative to a new number; a perspective never removes."""
         made = []
 
         def as_files(tip):
             made[:] = build(tip)
             out = {}
             for p, envelope, body in made:
-                out.update(files(p, envelope, body))
+                if envelope is None:
+                    out[p] = None
+                else:
+                    out.update(files(p, envelope, body))
             return out
 
         r = self.commit(ref, path, as_files, author, op_id)
         if index and not r.replayed:
             for p, envelope, body in made:
-                self.index(ref, p, False, author, r.oid, envelope, body)
+                if envelope is not None:
+                    self.index(ref, p, False, author, r.oid, envelope, body)
         return r

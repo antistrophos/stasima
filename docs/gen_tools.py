@@ -54,7 +54,7 @@ CLASSES = {
     "relay": "origin, plus the practitioner's TOTP code in the conversation",
 }
 
-MIN_EXPECTED = 29   # the generator fails loudly if tools go missing rather than emitting a partial reference (29 = the 0.1.5 dedup floor)
+MIN_EXPECTED = 30   # the generator fails loudly if tools go missing rather than emitting a partial reference (29 = the 0.1.5 dedup floor; 30 with proposal_rebid, 0.3.5)
 
 
 def _suite_version() -> str:

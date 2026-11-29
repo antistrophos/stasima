@@ -48,7 +48,7 @@ Identity is a name (recorded as provenance, not proven); v1 assumes a single pra
 - **[docs/first-session.md](docs/first-session.md)** — the single narrative from zero to a landed canon entry, both hats.
 
 **Using it**
-- **[docs/tools.md](docs/tools.md)** — the tool reference: all 29 tools, parameters, and behavior, **generated from the live registry** (`docs/gen_tools.py`) so it cannot drift from the code.
+- **[docs/tools.md](docs/tools.md)** — the tool reference: all 30 tools, parameters, and behavior, **generated from the live registry** (`docs/gen_tools.py`) so it cannot drift from the code.
 - **[CONTENT-MODEL.md](CONTENT-MODEL.md)** — authoring: paths as identity, the domains, the envelope, supersede, log entries and the state sequence.
 - **The participant skills** — hand one to any MCP client so an instance arrives, authors, proposes, and recovers correctly. Five suites ship: **[Eurotas](skills/eurotas/)** (current — the 0.3.0 contract in the plain register; one folder of seven files, generated from landed canon by `skills/gen_suite.py`; its glossary carries the name map from Aous), **[Aous](skills/aous/)** (its predecessor — the 0.1.5 contract, unchanged on the wire through 0.2.x), **[Aliakmon](skills/aliakmon/)** (the 0.1.4 contract, same one-folder shape), **[Atrax](skills/atrax/)** (the 0.1.3-contract edition, seven separate skills), and **[Strophos](skills/strophos/SKILL.md)** (the original single-file suite) — suites succeed rather than supersede: supersession corrects, succession grows. Practice-agnostic; the deployment's own voice arrives separately via `seat_announce`. Per-dock maps for Aous: **[docs/docks/](docs/docks/)**.
 

@@ -296,18 +296,24 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         return entry_store.parse(blob) if blob is not None else None
 
     def _seq_at(oid):
-        """Canon's seq at commit `oid`, or None when the server cannot say: the state tag that
-        names the commit, or canon's own seq when the commit is canon's tip (before any land the
-        tip carries no tag, and its seq is the origin)."""
+        """Canon's seq at commit `oid`, or None when the commit is not on canon's own line. A land
+        carries its number as a state tag. A commit on the line with no tag has the number of the
+        nearest land before it, and before the first land that is the origin."""
         if not oid:
             return None
+        tagged = {}
         for r in store.list_refs(STATE_TAGS):
-            if r.oid == oid:
-                try:
-                    return int(r.name[len(STATE_TAGS):], 16)
-                except ValueError:
-                    pass
-        return canon_seq(store, seq_origin) if oid == store.resolve_ref(store.canon_ref) else None
+            try:
+                tagged[r.oid] = int(r.name[len(STATE_TAGS):], 16)
+            except ValueError:
+                pass
+        if oid in tagged:
+            return tagged[oid]
+        canon_tip = store.resolve_ref(store.canon_ref)
+        spine = store.rev_list(canon_tip) if canon_tip else []     # newest first
+        if oid not in spine:
+            return None
+        return next((tagged[o] for o in spine[spine.index(oid):] if o in tagged), seq_origin)
 
     def _standing(seat, tip):
         """Where a seat stands, as the `tick` field holds it at commit `tip` of its perspective:
@@ -331,6 +337,89 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             out["state_line"] = f"{seat}{own}{at} ({cursor[:7]})"
         elif own:
             out["state_line"] = f"{seat}{own}"
+        return out
+
+    def _bid(proposal_id, tip=None):
+        """A proposal's bid, or None when it has made none. The narrative a proposal holds under
+        meta/log/ is its bid for one number: canon's next when the narrative was written. Returns
+        `seq` (that number), `path`, `paths` (every log entry the proposal added; one, unless the
+        proposal is from before the server kept it to one), `envelope`, and `made_at`: the canon
+        the bid was made against, which every write pins as `canon_state`. Read from git at `tip`."""
+        ref = prop_ref(proposal_id)
+        tip = tip or store.resolve_ref(ref)
+        canon_tip = store.resolve_ref(store.canon_ref)
+        base = store.merge_base(canon_tip, tip) if tip and canon_tip else None
+        if not base or base == tip:
+            return None                                    # no proposal, or it has landed
+        own = []
+        for p in store.changed_paths(base, tip):
+            if p.startswith(LOG_DIR) and p.endswith(".md"):
+                blob = _blob_at(tip, p)
+                n = rules._tick_number(p[len(LOG_DIR):-3])
+                if blob is not None and n is not None:
+                    own.append((n, p, blob))
+        if not own:
+            return None
+        n, path, blob = max(own)
+        envelope = entry_store.parse(blob)[0]
+        return {"seq": n, "path": path, "paths": [p for _, p, _ in own], "envelope": envelope,
+                "made_at": envelope.get("canon_state") or base}
+
+    def _bid_report(proposal_id, since=False):
+        """A proposal's bid as a seat or the practitioner reads it: `bid` is None when the proposal
+        holds no narrative yet. `since=True` adds the lookup for a stale bid."""
+        canon_tip = store.resolve_ref(store.canon_ref)
+        held = _bid(proposal_id)
+        if held is None:
+            return {"bid": None}
+        stale = held["seq"] != canon_seq(store, seq_origin) + 1
+        bid = {"seq": format(held["seq"], "x"), "path": held["path"],
+               "oid": store.resolve_ref(prop_ref(proposal_id)), "stale": stale}
+        if held["envelope"].get("offered_again"):
+            bid["offered_again"] = held["envelope"]["offered_again"]
+        out = {"bid": bid}
+        if stale and since:
+            out["since_bid"] = _since_bid(proposal_id, held, canon_tip)
+        return out
+
+    def _since_bid(proposal_id, bid, canon_tip):
+        """What a seat reads before it offers a stale bid again (the practitioner, 2026-11-29: "a
+        reverse-reconcile lookup"): the canon the bid was made against, canon now, each land in
+        between with its narrative and the place of the creator's own reconcile report for it, and
+        the entries those lands changed that this proposal also touches."""
+        ref = prop_ref(proposal_id)
+        creator = store.branch_creator(ref, store.canon_ref)
+        at = bid["made_at"]
+        spine = store.rev_list(canon_tip)                  # canon's own line, newest first
+        between = list(reversed(spine[:spine.index(at)])) if at in spine else []
+        lands = []
+        for oid in between:
+            seq = _seq_at(oid)
+            land = {"seq": format(seq, "x") if seq is not None else None, "oid": oid}
+            if seq is not None:
+                land["log"] = f"{LOG_DIR}{seq:x}.md"
+                held = _blob_at(oid, land["log"])
+                if held is not None:
+                    land["title"] = entry_store.parse(held)[0].get("title", "")
+            report = f"state/reconciled-{oid[:12]}.md"
+            land["creator_reconcile"] = (f"{creator}:{report}" if creator and _exists(persp_ref(creator), report)
+                                         else None)
+            lands.append(land)
+        changed = [p for p in store.changed_paths(at, canon_tip) if not p.startswith(LOG_DIR)] if between else []
+        base = store.merge_base(canon_tip, store.resolve_ref(ref))
+        mine = {p for p in store.changed_paths(base, store.resolve_ref(ref)) if not p.startswith(LOG_DIR)}
+        at_seq, now_seq = _seq_at(at), _seq_at(canon_tip)
+        out = {"creator": creator,
+               "bid_at": {"seq": format(at_seq, "x") if at_seq is not None else None, "oid": at},
+               "canon_now": {"seq": format(now_seq, "x") if now_seq is not None else None, "oid": canon_tip},
+               "lands": lands,
+               "changed_in_canon_count": len(changed), "changed_in_canon": changed[:50],
+               "also_in_this_proposal": sorted(mine & set(changed)),
+               "then": ("Read each land's log and your reconcile report for it. Change the proposal if a land "
+                        f"bears on it. Then proposal_rebid('{proposal_id}', note), where the note says what you "
+                        "read and whether anything changed.")}
+        if not between:
+            out["note"] = "The server cannot place this bid on canon's line, so it lists no lands. Read canon_diff."
         return out
 
     def _write(ref, path, build, author, op_id, *, index=True):
@@ -633,9 +722,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 superseded_by: list[str] | None = None, origin_author: str = "",
                 thread: str = "", copy_from: str = "") -> dict:
         """Appends one entry to a proposal at `<domain>/<slug>.md`, creating the proposal if
-        `proposal_id` is new. Reconcile first — refused otherwise. Exactly one log entry per proposal:
-        `domain='meta/log'`, `slug=<seq>`, `seq` = canon's `next_seq`; the path decides its `type`, as
-        it does under `state/`, `argot/` and the orientation folder. Another seat's
+        `proposal_id` is new. Reconcile first — refused otherwise. A proposal lands with one log
+        entry, its narrative: append it with `domain='meta/log'` and `slug=''`. The server names it
+        and numbers it with canon's `next_seq` (a `slug` or `seq` you send is not used), and
+        appending it again replaces it. The narrative is the proposal's bid for that number: if
+        another proposal lands first the bid is stale, and its creator offers it again with
+        `proposal_rebid`. The path decides `type` under `meta/log/`, as it does under `state/`,
+        `argot/` and the orientation folder. Another seat's
         work needs `origin_author` — refused otherwise. `copy_from` ('<Source>:<path>', or
         '<Source>/<Seat>:<path>' for a perspective) copies a living entry from another canon: send
         `body=''`; the server reads the body and writes `provenance` and `origin_author`. With it, an
@@ -651,15 +744,24 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             raise Denied(f"domain {domain!r} must not start or end with '/' (the entry lands at "
                          f"<domain>/<slug>.md); got a path that would contain a double slash")
         path = f"{domain}/{slug}.md"
+        # The narrative: keyed on the path, not on `domain` (domain='meta' with slug='log/1' is the
+        # same entry). The server names it and numbers it, so the number is never a seat's to type.
+        is_log = path.startswith(LOG_DIR)
+        sent = {s.lower().lstrip(":") for s in (slug[4:] if slug.startswith("log/") else slug, seq) if s}
+        if is_log:
+            next_seq = canon_seq(store, seq_origin) + 1
+            domain, slug = LOG_DIR.rstrip("/"), format(next_seq, "x")
+            seq, path = slug, f"{LOG_DIR}{slug}.md"
         _authz(seat, "proposal_append_entry", ref, path)
         _join_gate(seat, "proposal_append_entry")
         _binding_stamp = principal.stamp
         _check_not_staged(proposal_id)
         _check_not_closed(proposal_id)
         _require_reconciled(seat)
-        if path.startswith(LOG_DIR):
-            # keyed on the path, not on `domain`: domain='meta' with slug='log/1' is the same entry
-            rules.check_log_entry(slug, seq, copy_from)
+        if is_log:
+            rules.check_log_entry(copy_from)
+            held_bid = _bid(proposal_id)
+            rules.check_bid_current(seat, proposal_id, held_bid and held_bid["seq"], next_seq)
         replay = _replayed(ref, path, op_id) if copy_from else None
         copied = None
         if replay is not None:
@@ -699,7 +801,17 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         def build(btip):
             _keep_provenance(envelope, btip, path, body)
             _pin(envelope, seat, btip)
-            return [(path, envelope, body)]
+            entries = [(path, envelope, body)]
+            if is_log:
+                # one narrative for each proposal, kept by the server: any other log entry the
+                # proposal added leaves in the same commit (a proposal from before this rule)
+                now = _bid(proposal_id, btip)
+                entries += [(p, None, None) for p in (now["paths"] if now else []) if p != path]
+                # a narrative written again keeps the notes of its re-bids: they are the bid's, not the text's
+                said = now["envelope"].get("offered_again") if now else None
+                if said:
+                    envelope["offered_again"] = said
+            return entries
         try:
             if store.resolve_ref(ref) is None:
                 store.create_branch(ref, store.resolve_ref(store.canon_ref))
@@ -709,6 +821,11 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                  outcome=f"error:{e.__class__.__name__}", detail={"msg": str(e)})
             raise
         out = {"proposal_id": proposal_id, "oid": r.oid, "path": path, "author": seat}
+        if is_log:
+            out["seq"] = slug                     # the number the server gave: this proposal's bid
+            if sent - {slug}:
+                out["note"] = (f"The server numbers a narrative: this one is ::{slug}, at {path}. The number "
+                               f"you sent was not used.")
         if r.replayed:
             # nothing was written this call: report what git holds, not what this call composed
             _log(seat, "proposal_append_entry", target_ref=ref, target_path=path, op_id=op_id,
@@ -729,8 +846,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     @op("origin")
     def proposal_retract_path(principal, proposal_id: str, path: str, op_id: str) -> dict:
         """Removes one path from a proposal. A path canon also holds reverts to canon's edition; a
-        path the proposal added leaves it. Use to replace a stale log entry after canon advanced.
-        Never turns a proposal into a canon deletion. Class: origin."""
+        path the proposal added leaves it. Creator only. A stale narrative is not retracted by
+        hand: `proposal_rebid` moves it. Never turns a proposal into a canon deletion.
+        Class: origin."""
         seat = principal.name   # the desk resolved WHO; the record carries the name
         ref = prop_ref(proposal_id)
         _authz(seat, "proposal_append_entry", ref, path)
@@ -765,6 +883,64 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
              result_oid=r.oid, detail={"reverted_to_canon": canon_side is not None})
         return {"proposal_id": proposal_id, "retracted": path, "oid": r.oid}
 
+    @op("origin")
+    def proposal_rebid(principal, proposal_id: str, note: str, op_id: str) -> dict:
+        """Offers a stale bid again, for canon's next number. A proposal's narrative is its bid for
+        one number; when another proposal lands at that number the bid is stale and is not staged.
+        Its creator then: reconciles; reads `proposal_preview` for `since_bid` (each land since the
+        bid, the creator's own reconcile report for it, and the entries it changed that this
+        proposal also touches); changes the proposal if a land bears on it; and calls this with
+        `note`: what was read, and whether anything changed. The server moves the narrative to the
+        new number as it is, and keeps the note with it for the practitioner's review. Creator
+        only. Reconcile first — refused otherwise. Class: origin."""
+        seat = principal.name   # the desk resolved WHO; the record carries the name
+        ref = prop_ref(proposal_id)
+        _authz(seat, "proposal_append_entry", ref, f"rebid/{proposal_id}")
+        _join_gate(seat, "proposal_rebid")
+        _binding_stamp = principal.stamp
+        _check_not_staged(proposal_id)
+        _check_not_closed(proposal_id)
+        _require_reconciled(seat, "proposal_rebid")
+        tip = store.resolve_ref(ref)
+        if tip is None:
+            raise RefNotFound(ref)
+        if store.commit_op_id(tip) == op_id:
+            # the same act, sent again: nothing is written, and the answer is what git holds
+            now = _bid(proposal_id, tip)
+            return {"proposal_id": proposal_id, "oid": tip, "replayed": True,
+                    "path": now["path"] if now else None, "seq": format(now["seq"], "x") if now else None}
+        rules.check_creator(seat, "proposal_rebid", proposal_id, store.branch_creator(ref, store.canon_ref))
+        next_seq = canon_seq(store, seq_origin) + 1
+        path = f"{LOG_DIR}{next_seq:x}.md"
+        moved = {}
+
+        def build(btip):
+            held = _bid(proposal_id, btip)
+            rules.check_rebid(proposal_id, held and held["seq"], next_seq, note)
+            text = entry_store.source_text(_blob_at(btip, held["path"]), strict=False)
+            envelope = dict(held["envelope"])
+            for pin in ("canon_state", "instance_depth"):      # the bid is made again, against this canon
+                envelope.pop(pin, None)
+            said = f"after ::{held['seq']:x}: {' '.join(note.split())}"
+            envelope["seq"] = format(next_seq, "x")
+            envelope["offered_again"] = f"{envelope['offered_again']} | {said}" if envelope.get("offered_again") else said
+            if _binding_stamp:
+                envelope.update(_binding_stamp)
+            _pin(envelope, seat, btip)
+            moved.update(was=held["seq"], said=envelope["offered_again"], made_at=envelope["canon_state"])
+            return [(path, envelope, entry_store.exact_body(text))] + [(p, None, None) for p in held["paths"]]
+        try:
+            r = _write(ref, path, build, seat, op_id, index=False)   # a proposal is not in the map
+        except CapStoreError as e:
+            _log(seat, "proposal_rebid", target_ref=ref, target_path=path, op_id=op_id,
+                 outcome=f"error:{e.__class__.__name__}", detail={"msg": str(e)})
+            raise
+        _log(seat, "proposal_rebid", target_ref=ref, target_path=path, op_id=op_id, result_oid=r.oid,
+             detail={"from": format(moved["was"], "x"), "to": format(next_seq, "x"), "note": note,
+                     "canon": moved["made_at"]})
+        return {"proposal_id": proposal_id, "oid": r.oid, "path": path, "seq": format(next_seq, "x"),
+                "was": format(moved["was"], "x"), "offered_again": moved["said"], "author": seat}
+
     # (0.1.5 dedup: `proposal_status` removed — it ran the pre-lifecycle is-ancestor logic and gave
     # strictly poorer answers than proposal_list' statuses; the deep look stays proposal_preview.)
 
@@ -773,7 +949,10 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         """Reports whether a proposal would land cleanly on current canon: `adds`, `modifies`,
         `removes`, conflicts, `attributions` (entries carried for another seat, and copies from
         another canon with their source), and `unresolved_references` / `unresolved_supersedes`
-        (pointers that neither the proposal nor canon holds). If `removes` is
+        (pointers that neither the proposal nor canon holds). `bid` is the number the proposal is
+        offered for, its narrative, its hash, and `stale`. For a stale bid, `since_bid` is what its
+        creator reads before `proposal_rebid`: each land since the bid, the creator's reconcile
+        report for it, and the entries it changed that this proposal also touches. If `removes` is
         non-empty, re-author before asking to land — a land that removes a canon path is refused.
         Class: replica."""
         summary = store.preview_merge(prop_ref(proposal_id))
@@ -797,17 +976,19 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 if copy_of:   # a copy from another canon: the practitioner sees its source beside the names
                     attributions[p]["copy_of"] = copy_of
         conflicted = bool(summary.conflicts)
-        return {"conflicts": conflicted, "conflict_detail": summary.conflicts,
-                "changed_paths": summary.changed_paths,
-                "adds": summary.added, "removes": summary.removed, "modifies": summary.modified,
-                # on a clean preview the delta is canon-relative (the candidate); on a conflicted one
-                # it is the proposal's own changes since branching — shown so a conflict never hides
-                # the delta, but a canon-removal claim is only meaningful on the candidate basis
-                "delta_basis": "proposal-since-base" if conflicted else "candidate",
-                "would_remove_canon": bool(summary.removed) and not conflicted,
-                "attributions": attributions,
-                "unresolved_references": unresolved["references"],
-                "unresolved_supersedes": unresolved["supersedes"]}
+        out = {"conflicts": conflicted, "conflict_detail": summary.conflicts,
+               "changed_paths": summary.changed_paths,
+               "adds": summary.added, "removes": summary.removed, "modifies": summary.modified,
+               # on a clean preview the delta is canon-relative (the candidate); on a conflicted one
+               # it is the proposal's own changes since branching — shown so a conflict never hides
+               # the delta, but a canon-removal claim is only meaningful on the candidate basis
+               "delta_basis": "proposal-since-base" if conflicted else "candidate",
+               "would_remove_canon": bool(summary.removed) and not conflicted,
+               "attributions": attributions,
+               "unresolved_references": unresolved["references"],
+               "unresolved_supersedes": unresolved["supersedes"]}
+        out.update(_bid_report(proposal_id, since=True))
+        return out
 
     @op("process")
     def server_stats() -> dict:
@@ -840,10 +1021,21 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     @op("replica")
     def proposal_list() -> dict:
         """Lists proposals with `statuses` (open, landed, or closed with `closed_reason`) and, for
-        open ones, `lands_behind`: how many lands canon has taken since the proposal branched.
-        Class: replica."""
+        open ones, `lands_behind` (how many lands canon has taken since the proposal branched) and
+        `bid`: the number it is offered for, its hash, and `stale`. `bids` groups the open
+        proposals by the number they bid for; `next_seq` is the number a land takes now. A stale
+        bid is offered again by its creator with `proposal_rebid`. Class: replica."""
         ids = [r.name[len(PROP):] for r in store.list_refs(PROP)]
-        return {"proposals": ids, "statuses": proposal_statuses(store)}
+        statuses = proposal_statuses(store)
+        bids = {}
+        for pid, st in statuses.items():
+            if st.get("status") != "open":
+                continue
+            st.update(_bid_report(pid))
+            if st.get("bid"):
+                bids.setdefault(st["bid"]["seq"], []).append(pid)
+        return {"proposals": ids, "statuses": statuses, "bids": bids,
+                "next_seq": format(canon_seq(store, seq_origin) + 1, "x")}
 
     @op("replica")
     def seat_list() -> dict:
@@ -1221,8 +1413,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         @op("replica")
         def canon_state() -> dict:
             """Returns the shared canon's tip, sequence number, entries, land history, and
-            `practitioner_attention` (items waiting for the human). A proposal's log entry MUST carry
-            `seq` = `next_seq`. Class: replica."""
+            `practitioner_attention` (items waiting for the human). `next_seq` is the number the server
+            gives a proposal's narrative, and the number the next land takes. Class: replica."""
             tip = store.resolve_ref(store.canon_ref)
             n = canon_seq(store, seq_origin)
             lands = [{"oid": e["result_oid"], "ts": e["ts"], "by": e["actor"], "seq": e["detail"].get("seq")}
@@ -1239,13 +1431,19 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             @op("relay")
             def proposal_stage(proposal_id: str, code: str, seat: str = "") -> dict:
                 """Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
-                land, starts the review clock, and returns the staged oid, changed paths, and log seq. Give
+                land, starts the review clock, and returns the staged oid, changed paths, and log seq
+                (with `offered_again`, its creator's note, when the bid was offered again). A stale
+                bid is refused before the code is used. Give
                 `seat`, your own seat's name: the stage records which seat relayed it, and then only that
                 seat or the practitioner's console can unstage it. On a process bound to a seat, the name
                 must be that seat. Never ask for a code — the practitioner offers it unprompted.
                 Class: relay."""
                 rules.check_relaying_seat(seat)      # before the airlock: a refusal here spends no code
-                return airlock.stage(proposal_id, code, relayed_by=seat)
+                out = airlock.stage(proposal_id, code, relayed_by=seat)
+                said = ((_bid(proposal_id) or {}).get("envelope") or {}).get("offered_again")
+                if said:                             # a bid offered again: its creator's note, for the review
+                    out["offered_again"] = said
+                return out
 
             @op("relay")
             def proposal_land(staged_oid_prefix: str, code: str) -> dict:

@@ -104,15 +104,17 @@ async def main():
         assert ps["status"] == "open", ps
         print("proposal_preview:", cp, "| lifecycle:", ps["status"])
 
-        # A3: a log slug that only differs from its seq by CASE (or a trailing-slash domain) passes
-        # a lenient propose but fails at land — the practitioner-as-error-relay. Rejected at propose:
-        up = await client.call_tool("proposal_append_entry", {"seat": "research-2", "proposal_id": "p-1",
-            "domain": "meta/log", "slug": "3C", "type": "log", "seq": "3c", "body": "x", "op_id": "op-up"})
-        assert up.is_error, "uppercase log slug must be refused at propose"
+        # A3: a log slug that differed from its seq by CASE passed a lenient propose and failed at
+        # land — the practitioner-as-error-relay. The server now names and numbers the narrative,
+        # so no spelling of the number reaches the land: what the seat sends is not used.
+        up = payload(await client.call_tool("proposal_append_entry", {"seat": "research-2", "proposal_id": "p-up",
+            "domain": "meta/log", "slug": "3C", "type": "log", "seq": "3D", "body": "x", "op_id": "op-up"}))
+        want = payload(await client.call_tool("canon_state", {}))["next_seq"]
+        assert up["path"] == f"meta/log/{want}.md" and up["seq"] == want and "was not used" in up["note"], up
         sl = await client.call_tool("proposal_append_entry", {"seat": "research-2", "proposal_id": "p-1",
             "domain": "meta/log/", "slug": "3c", "type": "log", "seq": "3c", "body": "x", "op_id": "op-sl"})
         assert sl.is_error, "trailing-slash domain must be refused at propose"
-        print("A3: case/slash log coordinates refused at propose (not relayed to the land)")
+        print("A3: the server numbers the narrative; a slash-malformed domain is refused at propose")
 
         # retraction: creator-only lane (audited denial), and every retract writes operation-truth
         r9 = await client.call_tool("proposal_retract_path", {"seat": "research-9", "proposal_id": "p-1",
@@ -140,14 +142,15 @@ async def main():
         cp2 = payload(await client.call_tool("proposal_preview", {"proposal_id": "p-1"}))
         assert "practice/no-silent-loss.md" not in cp2["removes"], "retract must not read as a canon-deletion"
         assert "practice/no-silent-loss.md" not in cp2["modifies"], "reverted path must show zero divergence"
-        # log entries fail fast at propose-time: missing/malformed seq refuses HERE, not at the land
-        bad_log = await client.call_tool("proposal_append_entry", {"seat": "research-2", "proposal_id": "p-1",
-            "domain": "meta/log", "slug": "3c", "body": "no seq given", "op_id": "op-badlog", "type": "log"})
-        assert bad_log.is_error, "meta/log without seq must refuse at propose-time"
-        mism = await client.call_tool("proposal_append_entry", {"seat": "research-2", "proposal_id": "p-1",
-            "domain": "meta/log", "slug": "3c", "body": "x", "op_id": "op-mismlog", "type": "log", "seq": "3d"})
-        assert mism.is_error, "log slug != seq must refuse at propose-time"
-        print("retract reverts canon-held paths | meta/log fails fast at propose OK")
+        # the narrative needs no number from the seat: with none sent, or with two that disagree,
+        # the server's number is used, so a wrong one can no longer reach the land
+        no_seq = payload(await client.call_tool("proposal_append_entry", {"seat": "research-2", "proposal_id": "p-up",
+            "domain": "meta/log", "slug": "", "body": "no number given", "op_id": "op-badlog"}))
+        assert no_seq["path"] == up["path"] and "note" not in no_seq, no_seq
+        mism = payload(await client.call_tool("proposal_append_entry", {"seat": "research-2", "proposal_id": "p-up",
+            "domain": "meta/log", "slug": "3c", "body": "x", "op_id": "op-mismlog", "type": "log", "seq": "3d"}))
+        assert mism["path"] == up["path"] and "was not used" in mism["note"], mism
+        print("retract reverts canon-held paths | the server numbers the narrative, whatever number is sent OK")
         # THE CROSS-PROPOSE ATTRIBUTION GUARD: carrying another seat's work toward canon requires
         # origin_author — silent reattribution refused on BOTH axes (path under another name; verbatim
         # body anywhere), the declared origin must match the evidence, and the gate sees both names

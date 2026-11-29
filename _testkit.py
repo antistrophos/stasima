@@ -30,7 +30,7 @@ def text(res) -> str:
 def payload(res):
     """A tool result's payload: the structured content if the SDK sent it (unwrapping the
     `{"result": x}` envelope it uses for scalars and lists), else the text parsed as JSON, else the
-    raw text. One reader for every shape the 29 tools return."""
+    raw text. One reader for every shape the tools return."""
     sc = res.structured_content
     if sc is not None:
         if isinstance(sc, dict) and set(sc.keys()) == {"result"}:
