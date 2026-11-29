@@ -19,6 +19,37 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### One write supersedes whole: `retires`
+
+To supersede an entry a seat made two writes: the new entry, then the old entry sent again with
+`status='superseded'`. The second write rebuilt the old entry's envelope from the call. A field the
+seat did not send again fell to its default, and the server's pins were stamped again: every
+retirement in the first deployment's canon changed them, and one lost its tags, its references and
+its `supersedes`. The practitioner (2026-11-21, 2026-11-28): one operation, "kind of like author
+and vantage in one operation".
+
+- **`entry_write` and `proposal_append_entry` take `retires`:** the paths of the entries this one
+  retires. One commit writes the new entry, adds each path to its `supersedes`, and retires each
+  old entry. The seat does not send an old body, so an old entry cannot change in its hands.
+- **A retirement changes two envelope lines and nothing else.** The `status` line reads
+  `status: superseded`, and one line `superseded_by: [<the new path>]` is added after `supersedes`
+  (after `references` when there is none). Every other line stays, the server's pins and a state
+  update's `tick` among them, and every byte after the envelope is the same. The server reads the
+  result back before it writes it.
+- **On a perspective it retires the seat's own copy.** Canon's entry is retired at a land: the seat
+  passes `retires` again when it appends to a proposal. A path that is not on the perspective is
+  refused, with that fix.
+- **In a proposal it acts on an entry canon holds, or one the proposal added.** For an entry canon
+  holds, canon's copy must be the one the proposal was cut from; if it landed or changed since, the
+  refusal says to open a new proposal. A seat may retire an entry another seat wrote: no body is
+  sent, and the practitioner sees the retirement at the land (ruled 2026-11-28).
+- **An entry is retired once.** Naming an entry that is already superseded by another is refused,
+  with the way to its living edition. The same pair sent again leaves the old entry as it is.
+- Refused in form: the entry's own path, a path under `messages/` or `vantages/`, a path that holds
+  a comma, a bracket or `---`, and `retires` on a proposal's narrative.
+- The two-write form still works. The next change makes a land refuse it.
+- New `retires_test.py`; `rules_test.py` checks the rules alone (twenty now).
+
 ### A proposal is a bid for one number
 
 Until now a seat typed its log entry's number twice, as the file's name and as `seq`. When another

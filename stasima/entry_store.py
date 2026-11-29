@@ -73,6 +73,75 @@ def exact_body(text: str) -> str:
     return text.lstrip("\r\n").rstrip()
 
 
+def _envelope_span(lines):
+    """(first, end) line numbers of an entry's envelope in `lines`: the lines between them are its
+    fields. None when the text has no envelope. The same cut `parse_entry` makes."""
+    if not lines or lines[0].strip() != "---":
+        return None
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    return None if end is None else (1, end)
+
+
+def _field_line(lines, span, key):
+    """The number of the envelope line that holds `key`, or None."""
+    for i in range(span[0], span[1]):
+        if ":" in lines[i] and lines[i].split(":", 1)[0].strip() == key:
+            return i
+    return None
+
+
+def retire(text: str, successor: str) -> str:
+    """The stored text of an entry, retired in favour of `successor`. Two envelope lines change and
+    nothing else does: the `status` line reads `status: superseded`, and one line
+    `superseded_by: [<successor>]` is added directly after `supersedes`, or after `references`
+    when the entry has no `supersedes` (after `status` when it has neither). Every other envelope
+    line stays as it is, the server's pins among them, and every byte after the envelope is the
+    same. Retirement is the one change to a written envelope, and this is the whole of it.
+
+    The result is read back before it is returned: it must read as superseded by exactly this
+    path, with the same body and the same other fields. A text this cannot retire raises
+    ValueError with the reason; nothing is guessed."""
+    lines = text.split("\n")
+    span = _envelope_span(lines)
+    if span is None:
+        raise ValueError("the entry has no envelope")
+    at_status = _field_line(lines, span, "status")
+    if at_status is None:
+        raise ValueError("the entry's envelope has no status line")
+    if _field_line(lines, span, "superseded_by") is not None:
+        raise ValueError("the entry's envelope already holds a superseded_by line")
+    after = _field_line(lines, span, "supersedes")
+    if after is None:
+        after = _field_line(lines, span, "references")
+    if after is None:
+        after = at_status
+    out = list(lines)
+    out[at_status] = "status: superseded"
+    out.insert(after + 1, f"superseded_by: [{successor}]")
+    retired = "\n".join(out)
+    was_env, was_body = parse_text(text)
+    now_env, now_body = parse_text(retired)
+    same = {k: v for k, v in now_env.items() if k not in ("status", "superseded_by")}
+    if (now_body != was_body or exact_body(retired) != exact_body(text)
+            or now_env.get("status") != "superseded" or now_env.get("superseded_by") != [successor]
+            or same != {k: v for k, v in was_env.items() if k not in ("status", "superseded_by")}):
+        raise ValueError("the retired text does not read back as the same entry, superseded by one path")
+    return retired
+
+
+def is_retirement(before: str, after: str) -> bool:
+    """True when `after` is `before` retired and nothing more: the one change a land may make at a
+    path canon holds. The successor is read from `after` and the retirement is made again from
+    `before`; the two texts must be the same, byte for byte."""
+    by = parse_text(after)[0].get("superseded_by")
+    if not isinstance(by, list) or len(by) != 1:
+        return False
+    try:
+        return retire(before, by[0]) == after
+    except ValueError:
+        return False
+
+
 class EntryStore:
     """The storage side of a write, and the reads that guard one: the git store, the map index and
     the audit log behind one object. The stacks hold the rules and ask here for storage; nothing
@@ -212,22 +281,30 @@ class EntryStore:
         written after this returns: git first, then the map, then the audit log.
 
         A triple whose envelope is None removes its path in the same commit. Only a proposal uses
-        it, to move its narrative to a new number; a perspective never removes."""
+        it, to move its narrative to a new number; a perspective never removes.
+
+        An item with a fourth part carries the stored text itself, to be written as it is: a
+        retirement (`retire`), whose file must keep every byte but two envelope lines. Its
+        envelope and body are what that text reads as, for the index."""
         made = []
 
         def as_files(tip):
             made[:] = build(tip)
             out = {}
-            for p, envelope, body in made:
+            for item in made:
+                p, envelope, body = item[:3]
                 if envelope is None:
                     out[p] = None
+                elif len(item) > 3:
+                    out[p] = item[3]
                 else:
                     out.update(files(p, envelope, body))
             return out
 
         r = self.commit(ref, path, as_files, author, op_id)
         if index and not r.replayed:
-            for p, envelope, body in made:
+            for item in made:
+                p, envelope, body = item[:3]
                 if envelope is not None:
                     self.index(ref, p, False, author, r.oid, envelope, body)
         return r
