@@ -18,6 +18,15 @@ to separate them, so that how an entry is stored can change in one place.
   stored form, or if the back end commits or indexes for itself.
 - One difference in order, with no effect a caller can see: a write that carries a vantage
   indexed the vantage after its audit row; both entries are now indexed before it.
+- **The rules are a module of their own.** `stasima/rules.py` holds what a call must pass before
+  storage is asked for anything: the authorization check, the name that differs only in case, the
+  thread's form, the join, reconcile before a proposal, the body that never changes, a proposal's
+  staged and closed states, the tick's form, a log entry's number and name, attribution for
+  another seat's work, and whose entry a vantage is on. Each is one named piece that returns or
+  refuses with the fix. They moved unchanged from the back end's one function, which is now
+  1,164 lines from 1,417.
+- **`rules_test.py` checks each rule alone**, with no server, no git and no client. The handlers'
+  tests still reach the same rules through tool calls.
 
 ## 0.3.4 — 2026-11-28 (a vantage belongs to its author's own entry; the server fills in what the path decides; one form for a seq; with copy with lineage, the word search and the land fixes, none of which had a version)
 

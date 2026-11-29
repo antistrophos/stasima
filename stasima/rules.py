@@ -156,3 +156,101 @@ class Rules:
         if reason is not None:
             raise Denied(f"proposal {proposal_id} is closed ({reason}) — closed is final for seats; "
                          f"open a new proposal (the practitioner may still land or discard the closed one)")
+
+    # ---------------------------------------------------------------- the declared tick
+    @staticmethod
+    def check_tick(tick, domain):
+        """The form and the place of a declared tick; returns it in its stored form. Form and scope
+        are structure (the shapes accepted at write); the VALUE is the seat's — never compared to
+        prose or counted against history (declarations govern)."""
+        if not tick:
+            return tick
+        tick = tick.lower().lstrip(":")
+        if domain != "state":
+            raise Denied("tick is allowed on state/ entries only (two-clock conventions v3, clause 5) — "
+                         "declare the tick on a state/ entry, or drop the field")
+        try:
+            int(tick, 16)
+        except ValueError:
+            raise Denied(f"tick= must be a hex seq (e.g. '1a' — lowercase, no '::'), got {tick!r}")
+        return tick
+
+    # ---------------------------------------------------------------- where a copy may go
+    @staticmethod
+    def check_copy_not_state(copy_from, path):
+        if copy_from and path.startswith("state/"):
+            raise Denied("a state update is your own statement of where you stand; copy_from is refused "
+                         "under state/. Write it yourself, and name the old one in its body if it matters.")
+
+    # ---------------------------------------------------------------- a proposal's log entry
+    @staticmethod
+    def check_log_entry(slug, seq, copy_from):
+        """A proposal's entry under meta/log/: its `seq` and its name. Keyed on the path by the
+        caller, not on `domain`: domain='meta' with slug='log/1' is the same entry. Fail-fast at the
+        seat that can fix it: without this, a malformed log entry sails through propose and the
+        guard fires at LAND — making the practitioner the error-relay for a defect only the
+        proposer can repair (Lintel's soak finding)."""
+        s = (seq or "").lower()
+        try:
+            int(s, 16)
+        except ValueError:
+            raise Denied(f"a meta/log entry needs `seq` as lowercase hex (got {seq!r}) — canon_state "
+                         f"shows next_seq; the land would refuse this later, so it is refused here")
+        if slug != s:
+            # case-sensitive: the land validator compares the filename stem to the (lowercased)
+            # envelope seq, so 'meta/log/2F' with seq '2f' passes propose but fails at land —
+            # exactly the practitioner-as-error-relay the fail-fast exists to prevent
+            raise Denied(f"log slug {slug!r} must equal its lowercase-hex seq {s!r} (the entry "
+                         f"lands at meta/log/{s}.md; uppercase or display '::' forms fail at land)")
+        if copy_from:
+            raise Denied("a proposal's log entry is the account of THIS land and is written for it; "
+                         "copy_from is refused on meta/log. Copy an old narrative to another path.")
+
+    # ---------------------------------------------------------------- another seat's work, carried
+    def check_attribution(self, seat, ref, path, body, origin_author):
+        """The cross-propose attribution guard: carrying another seat's work toward canon is a
+        legitimate flow (curation) — carrying it SILENTLY is not. Two axes, both facts: the path
+        already under another name, or the verbatim body anywhere. Refusing silence is structure;
+        judging paraphrase-credit stays usage (meta/machinery-structure-instance-usage)."""
+        index = self.es.index_db
+        if index is None:
+            return
+        matched = {}                                     # author -> exemplar path
+        for a in index.authors_of(path):
+            if a and a != seat:
+                matched.setdefault(a, path)
+        for a, p in index.authors_of_body(body).items():
+            if a and a != seat:
+                matched.setdefault(a, p)
+        if matched and not origin_author:
+            who = "; ".join(f"{a} ({p})" for a, p in sorted(matched.items()))
+            self.es.log(seat, "proposal_append_entry", target_ref=ref, target_path=path, outcome="denied",
+                        detail={"reason": "cross-propose without origin_author", "matched": sorted(matched)})
+            raise Denied(f"this content already exists under another seat's name — {who}. Carrying "
+                         f"another seat's work toward canon requires origin_author=<seat> (attribution "
+                         f"rides the envelope; the practitioner sees both names when landing). "
+                         f"Silent reattribution is refused.")
+        if origin_author and matched and origin_author not in matched:
+            raise Denied(f"origin_author={origin_author!r} contradicts the record that triggered the "
+                         f"guard — the matched author(s): {sorted(matched)}. Name the seat the content "
+                         f"actually belongs to.")
+
+    # ---------------------------------------------------------------- whose entry a vantage is on
+    def check_vantage_entry(self, seat, entry, path, op_id, kind):
+        """A vantage is the writer's own look inward, joined to the entry the writer sent: it is
+        worth something only beside the entry it was written after. A seat has authority over its
+        own branch, and that includes the vantages on its entries; a position on another seat's
+        entry is an entry on the writer's own branch (the practitioner's ruling, 2026-11-28). So
+        both kinds are refused on an entry the writer did not author. A path no seat holds is let
+        through as before: nobody's entry is spoken for."""
+        if entry and self.es.has_map:
+            authors = self.es.index_db.authors_of(entry)
+            if authors and seat not in authors:
+                self.es.log(seat, "vantage_write", target_path=path, op_id=op_id, outcome="denied",
+                            detail={"reason": "vantage on another's entry", "entry": entry, "kind": kind,
+                                    "authors": sorted(authors)})
+                raise Denied(f"{entry} is not your entry: its author is {', '.join(sorted(authors))}. "
+                             f"A vantage is your own context on your own entry. To take a position "
+                             f"on this one, write an entry of your own that references it and give "
+                             f"that entry its vantage (entry_write with vantage=). To change its "
+                             f"author's mind, send a message.")
