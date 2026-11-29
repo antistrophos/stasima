@@ -284,6 +284,8 @@ class MapIndex(ABC):
 
     def fill_body_hashes(self) -> int: return 0
 
+    def types(self) -> set: return set()   # every entry type the index holds, on any ref
+
 
 # ====================================================================== sqlite backend
 _COLS = ["ref", "path", "is_canon", "authoring_instance", "content_oid", "type", "title",
@@ -552,6 +554,11 @@ class SqliteMapIndex(MapIndex):
         survives promotion, so a landed entry still names its author here."""
         return {r["authoring_instance"] for r in
                 self.conn.execute("SELECT DISTINCT authoring_instance FROM map_entries WHERE path = ?", (path,))}
+
+    def types(self):
+        """Every entry type the index holds, on any ref: what this deployment's entries already
+        carry. A type a seat gives must be one of these, a base type, or one the config adds."""
+        return {r["type"] for r in self.conn.execute("SELECT DISTINCT type FROM map_entries") if r["type"]}
 
     def authors_at(self, ref, path):
         """The author of the entry at `path` on `ref`: one entry, so at most one name. For canon and

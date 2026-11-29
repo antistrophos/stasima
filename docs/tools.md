@@ -114,8 +114,9 @@ Required before any write, message, vantage, or proposal; never before a read. C
 Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
 body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
 unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
-was written against, same commit. `tick` (under `state/` only) declares the seat's state label;
-under `state/` the server sets `type` to `state`.
+was written against, same commit. `tick` (under `state/` only) declares the seat's state label.
+The path decides `type` under `state/`, `argot/` and the orientation folder; elsewhere leave
+it out, or give a type this deployment has. `status` is `active` or `superseded`.
 `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
 entry from another canon: send `body=''`; the server reads the body and writes `provenance`.
 With it, an empty `domain` and `slug` keep the source's path; give both to rename the copy.
@@ -289,7 +290,8 @@ receipt survives a reindex. Class: origin.
 
 Appends one entry to a proposal at `<domain>/<slug>.md`, creating the proposal if
 `proposal_id` is new. Reconcile first — refused otherwise. Exactly one log entry per proposal:
-`domain='meta/log'`, `slug=<seq>`, `type='log'`, `seq` = canon's `next_seq`. Another seat's
+`domain='meta/log'`, `slug=<seq>`, `seq` = canon's `next_seq`; the path decides its `type`, as
+it does under `state/`, `argot/` and the orientation folder. Another seat's
 work needs `origin_author` — refused otherwise. `copy_from` ('<Source>:<path>', or
 '<Source>/<Seat>:<path>' for a perspective) copies a living entry from another canon: send
 `body=''`; the server reads the body and writes `provenance` and `origin_author`. With it, an
