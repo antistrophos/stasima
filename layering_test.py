@@ -74,4 +74,62 @@ except UnicodeDecodeError:
 else:
     raise AssertionError("the strict read accepted a byte that is not UTF-8")
 print("2. the entry store's reads and writes agree with the serialization")
-print("OK -- layering: one module knows an entry's stored form.")
+
+# 3. The stacks hold the rules and hand the entry store ENTRIES. They do not make the files that
+#    hold an entry, and they do not write to the map index: `EntryStore.write` commits and then
+#    indexes, in one place and in that order.
+with open(os.path.join(HERE, "stasima", "stacks.py"), encoding="utf-8") as f:
+    stacks_code = "\n".join(line.split("#", 1)[0] for line in f)
+for banned, why in [("entry_store.files(", "makes an entry's files"), ("entry_store.compose(", "composes the stored form"),
+                    ("index_entry(", "writes to the map index"), ("es.index(", "writes to the map index"),
+                    ("es.commit(", "commits without indexing")]:
+    assert banned not in stacks_code, f"stacks.py {why} itself ({banned}); hand the entries to EntryStore.write"
+print("3. the stacks hand entries to the entry store; they make no files and write no index rows")
+
+
+class _Result:
+    def __init__(self, oid, replayed):
+        self.oid, self.replayed = oid, replayed
+
+
+class _Git:
+    """A git store that records one commit and can answer as a replay."""
+    def __init__(self, replayed=False):
+        self.replayed, self.commits = replayed, []
+
+    def resolve_ref(self, ref):
+        return "tip0"
+
+    def commit(self, ref, changes, subject, identity, expected_parent=None, op_id=None):
+        self.commits.append((ref, dict(changes), subject, op_id))
+        return _Result("new1", self.replayed)
+
+
+rows = []
+import stasima.entry_store as es_mod
+real_index_entry = es_mod.index_entry
+es_mod.index_entry = lambda index, embedder, **kw: rows.append(kw)
+try:
+    two = [("practice/a.md", {"type": "kno", "title": "A", "status": "active"}, "body a"),
+           ("vantages/op1-vap.md", {"type": "vap", "title": "v", "status": "active"}, "what a was written against")]
+    git = _Git()
+    r = entry_store.EntryStore(git, index=object(), embedder=object()).write(
+        "refs/cap/perspectives/Aria", "practice/a.md", lambda tip: list(two), "Aria", "op1")
+    assert r.oid == "new1" and len(git.commits) == 1, git.commits
+    assert git.commits[0][1] == {p: compose_entry(e, b).encode() for p, e, b in two}, "one commit holds both entries"
+    assert [(k["path"], k["content_oid"], k["authoring_instance"], k["is_canon"]) for k in rows] == [
+        ("practice/a.md", "new1", "Aria", False), ("vantages/op1-vap.md", "new1", "Aria", False)], rows
+    # a replayed op wrote nothing: nothing is indexed
+    rows.clear()
+    entry_store.EntryStore(_Git(replayed=True), index=object(), embedder=object()).write(
+        "refs/cap/perspectives/Aria", "practice/a.md", lambda tip: list(two), "Aria", "op1")
+    assert rows == [], rows
+    # a ref the map does not hold: committed, not indexed
+    git = _Git()
+    entry_store.EntryStore(git, index=object(), embedder=object()).write(
+        "refs/cap/proposals/p-1", "practice/a.md", lambda tip: list(two), "Aria", "op2", index=False)
+    assert len(git.commits) == 1 and rows == [], (git.commits, rows)
+finally:
+    es_mod.index_entry = real_index_entry
+print("4. a write commits, then indexes each entry; a replay or an unindexed ref writes no rows")
+print("OK -- layering: one module knows an entry's stored form, and one place commits and indexes.")

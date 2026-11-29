@@ -145,7 +145,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     # are its methods under the names this module has always called them by; nothing in them decides
     # whether an act is allowed.
     es = entry_store.EntryStore(store, index, embedder, audit, session=_session_label.get)
-    _log, _index, _pin = es.log, es.index, es.pin
+    _log, _pin = es.log, es.pin
     _exists, _blob_at = es.exists, es.blob_at
     _canon_cursor, _reconciled_cursor = es.canon_cursor, es.reconciled_cursor
 
@@ -298,9 +298,10 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 return existing
         return None
 
-    def _commit_retry(ref, path, build, author, op_id):
-        # The rule runs here, the commit in the entry store: a name that differs from a seat's only
-        # in case would fork an identity, so it never reaches git.
+    def _write(ref, path, build, author, op_id, *, index=True):
+        # The rule runs here; the commit and the index run in the entry store, in that order. A name
+        # that differs from a seat's only in case would fork an identity, so it never reaches git.
+        # `build(tip)` returns the entries to write as (path, envelope, body) triples.
         if ref.startswith(PERSP):
             clash = _name_collision(author)
             if clash:
@@ -308,7 +309,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 raise Denied(f"a perspective '{clash}' already exists; '{author}' differs only in case "
                              f"and would FORK your identity (names are case-sensitive). "
                              f"Call seat_announce again as '{clash}' and use that exact string — one name, forever.")
-        return es.commit(ref, path, build, author, op_id)
+        return es.write(ref, path, build, author, op_id, index=index)
 
     def _authz(actor, op, ref=None, path=None):
         if authz is None:
@@ -521,7 +522,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             _check_immutable(seat, btip, path, body)
             _keep_provenance(envelope, btip, path, body)
             _pin(envelope, seat, btip)
-            changes = entry_store.files(path, envelope, body)
+            entries = [(path, envelope, body)]
             if vantage:
                 # confirmed-by-construction: the folded entry is necessarily the author's own, recorded
                 # at the true moment — dignity and temporal guards are satisfied by the call shape.
@@ -538,11 +539,11 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                            "instance_depth": envelope["instance_depth"],   # one commit, one depth — both faces
                            "coordinates": [path]}
                 vap_holder["env"] = vap_env
-                changes.update(entry_store.files(vap_path, vap_env, vantage))
-            return changes
+                entries.append((vap_path, vap_env, vantage))
+            return entries
 
         try:
-            r = _commit_retry(ref, path, build, seat, op_id)
+            r = _write(ref, path, build, seat, op_id)        # git, then the map ...
         except CapStoreError as e:
             _log(seat, "entry_write", target_ref=ref, target_path=path, op_id=op_id,
                  outcome=f"error:{e.__class__.__name__}", detail={"msg": str(e)})
@@ -564,7 +565,6 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                     out["note"] = ("replayed the prior commit for this op_id — it carried no vantage; "
                                    "to fold, author under a new op_id")
             return out
-        _index(ref, path, False, seat, r.oid, envelope, body)            # git-first ...
         detail = {"folded": vap_path} if vap_path else None
         if envelope.get("provenance"):
             if copied:
@@ -575,7 +575,6 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
              detail=detail)                                                     # ... then audit
         if vap_path:
             vap_env = vap_holder["env"]
-            _index(ref, vap_path, False, seat, r.oid, vap_env, vantage)
             out["folded"] = {"path": vap_path, "kind": "confirmed", "canon_state": vap_env["canon_state"]}
         return out
 
@@ -791,11 +790,11 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         def build(btip):
             _keep_provenance(envelope, btip, path, body)
             _pin(envelope, seat, btip)
-            return entry_store.files(path, envelope, body)
+            return [(path, envelope, body)]
         try:
             if store.resolve_ref(ref) is None:
                 store.create_branch(ref, store.resolve_ref(store.canon_ref))
-            r = _commit_retry(ref, path, build, seat, op_id)
+            r = _write(ref, path, build, seat, op_id, index=False)   # a proposal is not in the map
         except CapStoreError as e:
             _log(seat, "proposal_append_entry", target_ref=ref, target_path=path, op_id=op_id,
                  outcome=f"error:{e.__class__.__name__}", detail={"msg": str(e)})
@@ -1019,15 +1018,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
 
                 def build(btip):
                     _pin(envelope, who, btip)
-                    return entry_store.files(path, envelope, body)
+                    return [(path, envelope, body)]
                 try:
-                    r = _commit_retry(ref, path, build, who, op_id)
+                    r = _write(ref, path, build, who, op_id)
                 except CapStoreError as e:
                     _log(who, "message_send", target_path=path, op_id=op_id,
                          outcome=f"error:{e.__class__.__name__}", detail={"msg": str(e)})
                     raise
-                if not r.replayed:   # a replayed op wrote nothing — the index row already exists
-                    _index(ref, path, False, who, r.oid, envelope, body)
                 _log(who, "message_send", target_ref=ref, target_path=path, op_id=op_id,
                      result_oid=r.oid, detail={"recipients": recipients})
                 return {"path": path, "from": who, "recipients": recipients, "oid": r.oid}
@@ -1130,15 +1127,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
 
                 def build(btip):
                     _pin(envelope, seat, btip)
-                    return entry_store.files(path, envelope, body)
+                    return [(path, envelope, body)]
                 try:
-                    r = _commit_retry(ref, path, build, seat, op_id)
+                    r = _write(ref, path, build, seat, op_id)
                 except CapStoreError as e:
                     _log(seat, "vantage_write", target_path=path, op_id=op_id,
                          outcome=f"error:{e.__class__.__name__}", detail={"msg": str(e)})
                     raise
-                if not r.replayed:   # a replayed op wrote nothing — the index row already exists
-                    _index(ref, path, False, seat, r.oid, envelope, body)
                 _log(seat, "vantage_write", target_ref=ref, target_path=path, op_id=op_id,
                      result_oid=r.oid, detail={"entry": entry, "vantage": vantage, "canon_state": cursor})
                 return {"path": path, "author": seat, "entry": entry, "kind": vantage,
@@ -1275,15 +1270,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
 
             def build(btip):
                 _pin(envelope, seat, btip)
-                return entry_store.files(path, envelope, body)
+                return [(path, envelope, body)]
             try:
-                r = _commit_retry(ref, path, build, seat, f"reconcile-{tip[:12]}")
+                r = _write(ref, path, build, seat, f"reconcile-{tip[:12]}")
             except CapStoreError as e:   # forensic parity with the other writers (audit C7)
                 _log(seat, "canon_reconcile", target_ref=ref, target_path=path,
                      outcome=f"error:{e.__class__.__name__}", detail={"msg": str(e)})
                 raise
-            if not r.replayed:
-                _index(ref, path, False, seat, r.oid, envelope, body)
             _log(seat, "reconcile_report", target_ref=ref, target_path=path, result_oid=r.oid,
                  detail={"canon_cursor": tip})
             return {"path": path, "canon_cursor": tip, "oid": r.oid}

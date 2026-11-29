@@ -173,3 +173,27 @@ class EntryStore:
             except StaleRef:
                 if attempt == 1:
                     raise
+
+    def write(self, ref, path, build, author, op_id, *, index=True):
+        """Commit entries, then index them: the one place a write reaches git and then the map, in
+        that order. `build(tip)` returns the entries to write as (path, envelope, body) triples,
+        composed fresh for each attempt, as `commit` requires. The files that hold them are made
+        here, so a caller never handles the stored form.
+
+        A replayed op wrote nothing, so nothing is indexed: its rows already exist. `index=False`
+        is for a ref the map does not hold (a proposal). The audit row is the caller's and is
+        written after this returns: git first, then the map, then the audit log."""
+        made = []
+
+        def as_files(tip):
+            made[:] = build(tip)
+            out = {}
+            for p, envelope, body in made:
+                out.update(files(p, envelope, body))
+            return out
+
+        r = self.commit(ref, path, as_files, author, op_id)
+        if index and not r.replayed:
+            for p, envelope, body in made:
+                self.index(ref, p, False, author, r.oid, envelope, body)
+        return r
