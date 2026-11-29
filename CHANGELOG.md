@@ -19,6 +19,29 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### The unstage has an owner
+
+- **A stage records the seat that relayed it.** `proposal_stage` takes an optional `seat`, the
+  relaying seat's own name. The stage's audit row and its answer carry it as `relayed_by`. The
+  practitioner is still the actor of the stage: the code is theirs.
+- **Only that seat, or the practitioner's console, unstages it.** Another seat's
+  `proposal_unstage` is refused: "p-1 was staged through r2. Only r2, or the practitioner at the
+  console, unstages it ...". The suite's relay file has always said this; the server could not
+  enforce it, because the stage call carried no seat. The refused attempt is audited as
+  `airlock_revert_denied`, and the stage stands.
+- **Unstaging stays free.** It needs no code, for the seat that owns it.
+- **A stage that names no seat behaves as before:** any seat may unstage it. So a client on the
+  earlier skill, which calls `proposal_stage(proposal_id, code)`, is unaffected.
+- **The name must be a seat that is here, in its exact casing.** A near miss or an unknown name
+  is refused before the airlock is asked, so the practitioner's code is not spent.
+- **The name is under the binding guard.** The two relay calls carried no identity parameter, on
+  purpose: they sat outside the guard by shape. The land still carries none. The stage's `seat`
+  is optional, and when it is given on a process bound to a seat it must be the bound seat
+  (strict: refused, the code not spent; witness: recorded). Nothing is learned from it: a relay
+  never binds a process. With binding off, the name is recorded as claimed, like every seat name
+  there. The practitioner's ruling, 2026-11-29; `binding_test.py` pins the new shape.
+- New `unstage_authority_test.py`; `rules_test.py` checks the name rule alone.
+
 ### An entry's type and status
 
 Both were free text. Measured on the first deployment (2,198 entries, 2026-11-29): 197 of 211

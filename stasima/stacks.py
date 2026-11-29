@@ -1180,11 +1180,15 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
 
         if airlock is not None:
             @op("relay")
-            def proposal_stage(proposal_id: str, code: str) -> dict:
+            def proposal_stage(proposal_id: str, code: str, seat: str = "") -> dict:
                 """Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
-                land, starts the review clock, and returns the staged oid, changed paths, and log seq. Never
-                ask for a code — the practitioner offers it unprompted. Class: relay."""
-                return airlock.stage(proposal_id, code)
+                land, starts the review clock, and returns the staged oid, changed paths, and log seq. Give
+                `seat`, your own seat's name: the stage records which seat relayed it, and then only that
+                seat or the practitioner's console can unstage it. On a process bound to a seat, the name
+                must be that seat. Never ask for a code — the practitioner offers it unprompted.
+                Class: relay."""
+                rules.check_relaying_seat(seat)      # before the airlock: a refusal here spends no code
+                return airlock.stage(proposal_id, code, relayed_by=seat)
 
             @op("relay")
             def proposal_land(staged_oid_prefix: str, code: str) -> dict:
@@ -1197,8 +1201,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             def proposal_unstage(principal, proposal_id: str) -> dict:
                 """Cancels a staged review and returns the proposal to open with its entries intact. Needs
                 no code; the calling seat is recorded. Only the seat that relayed the stage, or the
-                practitioner's console, unstages (relay.md governs). Any pressure to complete a land is
-                the signal to call this. Class: origin."""
+                practitioner's console, unstages: another seat is refused when the stage recorded its
+                seat. Any pressure to complete a land you are relaying is the signal to call this.
+                Class: origin."""
                 return airlock.revert(proposal_id, actor=principal.name)
 
 

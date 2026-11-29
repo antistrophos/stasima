@@ -284,4 +284,12 @@ for bad in ("retired", "Active", "", None):
     assert "status must be 'active' or 'superseded'" in refused(r7.check_status, bad), bad
 print("16. status: `active` or `superseded`, no other word")
 
-print("\nOK -- sixteen rules, each checked alone.")
+# ---- 17. the seat that relays a stage
+assert refused(r5.check_relaying_seat, "") is None and refused(r5.check_relaying_seat, "Tilth") is None
+for near in ("tilth", " Tilth "):
+    said = refused(r5.check_relaying_seat, near)
+    assert "is not a seat here, and 'Tilth' is" in said and "code was not used" in said, said
+assert "no seat named 'Ghost' is here" in refused(r5.check_relaying_seat, "Ghost")
+print("17. the relaying seat: no name, or a seat that is here in its exact casing")
+
+print("\nOK -- seventeen rules, each checked alone.")

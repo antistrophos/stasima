@@ -249,6 +249,25 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
              detail={"bound": bound})
         return {"authored_via": bound}
 
+    def _check_claim(claimed, op):
+        """An OPTIONAL identity claim on a call that is not a write: the seat a stage names as its
+        relay (the practitioner's ruling, 2026-11-29). When this process is bound, the claim must be
+        the bound seat, exactly as a write's must. Nothing is LEARNED from it: the first
+        identity-claiming WRITE still binds a process, so a relay never binds one. With no binding,
+        or with binding off, the name is recorded as claimed, like every seat name there."""
+        if binding_mode == "off":
+            return
+        bound = bound_instance or _binding["name"]
+        if bound is None or claimed == bound:
+            return
+        if binding_mode == "strict":
+            how = "pinned to" if bound_instance else "learned (sticky) as"
+            _log(claimed, op, outcome="denied", detail={"reason": "session-binding mismatch", "bound": bound})
+            raise Denied(f"this server process is {how} '{bound}' (strict), so it does not relay as "
+                         f"'{claimed}'. Give seat='{bound}' if that is your seat, or leave `seat` out. "
+                         f"The practitioner's code was not used.")
+        _log(claimed, op, outcome="witness", detail={"bound": bound})
+
     if bound_instance is not None:
         # the binding declaration enters the append-only record at every spawn — rekeys (env edit +
         # restart) therefore leave a rotation trail the practitioner can read back
@@ -297,6 +316,10 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
                      copy_sources=copy_sources)
 
     ARRIVAL = {"seat_announce"}   # writes that take a principal but run before any binding exists
+    # Calls that are not writes and MAY name a seat as an identity claim. The claim is optional (a
+    # client on the earlier skill gives none); when it is made, it is under the guard (_check_claim).
+    # A relay's code is the practitioner's, so the call itself is never a write under a seat's name.
+    OPTIONAL_CLAIM = {"proposal_stage"}
 
     def _principal(name, opname, ref=None, path=None):
         stamp = _check_binding(name, opname, ref, path)
@@ -343,6 +366,8 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
             wire = params
 
             def adapter(**k):
+                if opname in OPTIONAL_CLAIM and k.get("seat"):
+                    _check_claim(k["seat"], opname)
                 return S.call(opname, **k)
         adapter.__name__ = adapter.__qualname__ = opname
         adapter.__doc__ = fn.__doc__

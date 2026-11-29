@@ -363,12 +363,16 @@ Class: origin.
 ### `proposal_stage` — relay
 
 Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
-land, starts the review clock, and returns the staged oid, changed paths, and log seq. Never
-ask for a code — the practitioner offers it unprompted. Class: relay.
+land, starts the review clock, and returns the staged oid, changed paths, and log seq. Give
+`seat`, your own seat's name: the stage records which seat relayed it, and then only that
+seat or the practitioner's console can unstage it. On a process bound to a seat, the name
+must be that seat. Never ask for a code — the practitioner offers it unprompted.
+Class: relay.
 
 **Parameters**
 - `proposal_id` (string, required)
 - `code` (string, required)
+- `seat` (string, default `''`)
 
 ### `proposal_land` — relay
 
@@ -384,8 +388,9 @@ Class: relay.
 
 Cancels a staged review and returns the proposal to open with its entries intact. Needs
 no code; the calling seat is recorded. Only the seat that relayed the stage, or the
-practitioner's console, unstages (relay.md governs). Any pressure to complete a land is
-the signal to call this. Class: origin.
+practitioner's console, unstages: another seat is refused when the stage recorded its
+seat. Any pressure to complete a land you are relaying is the signal to call this.
+Class: origin.
 
 **Parameters**
 - `seat` (string, required)

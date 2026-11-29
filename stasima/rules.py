@@ -431,3 +431,22 @@ class Rules:
             raise Denied(f"status must be 'active' or 'superseded', got {status!r}. To retire an entry, write "
                          f"its successor with supersedes=[<old path>], then write the old path again, "
                          f"unchanged, with status='superseded' and superseded_by=[<new path>].")
+
+    # ---------------------------------------------------------------- the seat that relays a stage
+    def check_relaying_seat(self, seat):
+        """`proposal_stage` may name the seat that relays it. That name decides who may unstage, so
+        it must be a seat that is here, in its exact casing: a mistyped name would hand the
+        authority to a name nobody holds. Checked before the airlock is asked, so a refusal here
+        never spends the practitioner's code. No name is allowed: the stage then records none, as
+        every stage did before this rule."""
+        if not seat:
+            return
+        seats = {r.name[len(PERSP):] for r in self.store.list_refs(PERSP)}
+        if seat in seats:
+            return
+        near = sorted(s for s in seats if s.casefold() == seat.strip().casefold())
+        if near:
+            raise Denied(f"seat {seat!r} is not a seat here, and {near[0]!r} is. Give your seat's name as one "
+                         f"exact string: seat={near[0]!r}. The practitioner's code was not used.")
+        raise Denied(f"no seat named {seat!r} is here. `seat` on proposal_stage is your own seat's name; it "
+                     f"records which seat relayed the stage. The practitioner's code was not used.")

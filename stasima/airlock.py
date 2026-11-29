@@ -154,6 +154,7 @@ class Airlock:
                 return {"state": "open", "reverted": "ttl"}
             return {"state": "staged", "staged_oid": d["staged_oid"], "staged_at": d["staged_at"],
                     "window": d["window"], "changed_paths": d.get("changed_paths", []),
+                    "relayed_by": d.get("relayed_by", ""),
                     "lands_after": d["staged_at"] + self.floor_s,
                     "expires_at": d["staged_at"] + self.ceiling_s}
         return {"state": st}
@@ -177,8 +178,10 @@ class Airlock:
         return out
 
     # ---- the three ops ----
-    def stage(self, proposal_id, code) -> dict:
-        """Code 1: freeze the proposal, prepare the merge, start the review clock."""
+    def stage(self, proposal_id, code, relayed_by="") -> dict:
+        """Code 1: freeze the proposal, prepare the merge, start the review clock. `relayed_by` is
+        the seat that carried the code, when the call named one: the stage records it, and it
+        decides who may unstage (`revert`). The practitioner is still the actor of the stage."""
         if self.state(proposal_id)["state"] == "staged":
             raise AirlockError(f"{proposal_id} is already staged")
         # prove the proposal stageable BEFORE consuming the code — failures must not burn windows
@@ -186,15 +189,20 @@ class Airlock:
         seq = self.validate_fn(prepared)
         w = self._consume(code, "stage", proposal_id)
         staged_at = self.clock()
+        detail = {"proposal": proposal_id, "staged_oid": prepared.candidate_oid,
+                  "window": w, "staged_at": staged_at, "seq": seq,
+                  "changed_paths": prepared.summary.changed_paths}
+        if relayed_by:
+            detail["relayed_by"] = relayed_by
         self.audit.append("practitioner", "airlock_stage", target_ref=self.prop_prefix + proposal_id,
-                          result_oid=prepared.candidate_oid,
-                          detail={"proposal": proposal_id, "staged_oid": prepared.candidate_oid,
-                                  "window": w, "staged_at": staged_at, "seq": seq,
-                                  "changed_paths": prepared.summary.changed_paths})
-        return {"proposal_id": proposal_id, "staged_oid": prepared.candidate_oid,
-                "staged_at": staged_at, "lands_after": staged_at + self.floor_s,
-                "expires_at": staged_at + self.ceiling_s,
-                "changed_paths": prepared.summary.changed_paths, "log_seq": seq}
+                          result_oid=prepared.candidate_oid, detail=detail)
+        out = {"proposal_id": proposal_id, "staged_oid": prepared.candidate_oid,
+               "staged_at": staged_at, "lands_after": staged_at + self.floor_s,
+               "expires_at": staged_at + self.ceiling_s,
+               "changed_paths": prepared.summary.changed_paths, "log_seq": seq}
+        if relayed_by:
+            out["relayed_by"] = relayed_by
+        return out
 
     def land(self, staged_oid_prefix, code) -> dict:
         """Code 2: after the review floor, strictly later window, bound to the staged content."""
@@ -220,9 +228,23 @@ class Airlock:
     def revert(self, proposal_id, actor="system") -> dict:
         """Abort a staged review. FREE — never requires a code (charging for decline would
         incentivize landing). Returns the proposal to open with its entries intact. `actor` is
-        the seat that called it (the console passes "system"): attributable, never gated."""
-        if self.state(proposal_id)["state"] != "staged":
+        the seat that called it (the console passes "system").
+
+        It has an owner. A stage that recorded the seat that relayed it is unstaged by that seat
+        or from the console, and by no other seat: unstaging another seat's relay cancels a
+        review the practitioner opened. A stage that recorded no seat is unstaged by any seat,
+        as before. A refused attempt is audited under its own op, so it never reads as a revert."""
+        st = self.state(proposal_id)
+        if st["state"] != "staged":
             raise AirlockError(f"{proposal_id} is not staged")
+        relayed_by = st.get("relayed_by") or ""
+        if relayed_by and actor not in ("system", self.approver, relayed_by):
+            self.audit.append(actor, "airlock_revert_denied", target_ref=self.prop_prefix + proposal_id,
+                              outcome="denied", detail={"proposal": proposal_id, "relayed_by": relayed_by})
+            raise AirlockError(f"{proposal_id} was staged through {relayed_by}. Only {relayed_by}, or the "
+                               f"practitioner at the console, unstages it: to unstage another seat's relay "
+                               f"cancels a review the practitioner opened. If it should stop, tell the "
+                               f"practitioner. Nothing was changed.")
         self.audit.append(actor, "airlock_revert", target_ref=self.prop_prefix + proposal_id,
                           detail={"proposal": proposal_id, "reason": "manual"})
         return {"proposal_id": proposal_id, "state": "open"}
