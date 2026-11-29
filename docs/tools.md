@@ -115,8 +115,11 @@ Required before any write, message, vantage, or proposal; never before a read. C
 ### `entry_write` — origin
 
 Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
-body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
-unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
+body — refused; revise with a new entry that names the old one in `retires`: one commit
+writes the new entry, adds the old path to its `supersedes`, and retires the old entry on
+your perspective (its `status` and `superseded_by`; nothing else of it changes, and you do
+not send its body). Canon's entry is retired at a land: pass `retires` again when you
+append to a proposal. `vantage` records what the entry
 was written against, same commit. `tick` (under `state/` only) declares the seat's state
 label, and the answer carries the `state_line`. A number the seat has declared is refused.
 The next number is the first after the seat's last tick; any other is warned about once
@@ -150,6 +153,7 @@ writes are refused until then. Class: origin.
 - `tick` (string, default `''`)
 - `thread` (string, default `''`)
 - `copy_from` (string, default `''`)
+- `retires` (list[string] | null, default `None`)
 
 ### `entry_read` — replica
 
@@ -306,7 +310,10 @@ another proposal lands first the bid is stale, and its creator offers it again w
 work needs `origin_author` — refused otherwise. `copy_from` ('<Source>:<path>', or
 '<Source>/<Seat>:<path>' for a perspective) copies a living entry from another canon: send
 `body=''`; the server reads the body and writes `provenance` and `origin_author`. With it, an
-empty `domain` and `slug` keep the source's path; give both to rename the copy. Refused
+empty `domain` and `slug` keep the source's path; give both to rename the copy.
+`retires` names the entries this one retires: the same commit adds them to its `supersedes`
+and retires each (its `status` and `superseded_by`; nothing else of it changes, and you do
+not send its body). It acts on an entry canon holds, or one this proposal added. Refused
 before the seat's ::1 state update. Only the practitioner lands. Class: origin.
 
 **Parameters**
@@ -327,6 +334,7 @@ before the seat's ::1 state update. Only the practitioner lands. Class: origin.
 - `origin_author` (string, default `''`)
 - `thread` (string, default `''`)
 - `copy_from` (string, default `''`)
+- `retires` (list[string] | null, default `None`)
 
 ### `proposal_retract_path` — origin
 

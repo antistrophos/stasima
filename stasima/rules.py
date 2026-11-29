@@ -163,6 +163,79 @@ class Rules:
                          f"carries supersedes=['{path}'], then re-write {path} unchanged with "
                          f"status='superseded' and superseded_by=[<the new path>]")
 
+    # ---------------------------------------------------------------- one write supersedes whole
+    @staticmethod
+    def check_retires(path, retires):
+        """The form of `retires`: the entries a write retires in favour of the entry it writes.
+        Returns the paths as stored, with `.md`. The write adds each to the new entry's
+        `supersedes`, so the pair is made in one commit (the practitioner, 2026-11-21: "retires
+        and supersedes in one operation kind of like author and vantage in one operation")."""
+        out = []
+        for old in retires or []:
+            p = str(old or "").strip()
+            p = p if p.endswith(".md") else p + ".md"
+            if p == ".md":
+                raise Denied("`retires` holds an empty path. Give the path of the entry this one retires, "
+                             "or leave `retires` out.")
+            if p == path:
+                raise Denied(f"an entry does not retire itself: `retires` names {path}, the path being written. "
+                             f"Write the new edition at a new path and name the old one in `retires`.")
+            if p.startswith(("messages/", "vantages/")):
+                raise Denied(f"`retires` does not act under messages/ or vantages/ (got {p}). A message is "
+                             f"retired by its sender's next message (`supersedes` on message_send); a vantage "
+                             f"is never retired.")
+            if any(c in p for c in ",[]") or "---" in p:
+                raise Denied(f"`retires` cannot name {p!r}: a path that holds a comma, a bracket or '---' "
+                             f"cannot be written in an envelope's list.")
+            if p not in out:
+                out.append(p)
+        return out
+
+    def check_retire_on_perspective(self, actor, old, held):
+        """On a perspective a write retires the seat's own copy and nothing else: canon's entry is
+        retired at a land. So the old path must be on the perspective."""
+        if not held:
+            self.es.log(actor, "entry_write", target_path=old, outcome="denied",
+                        detail={"reason": "retires: the old path is not on the perspective"})
+            raise Denied(f"{old} is not on your perspective, so there is no copy of yours to retire. Write this "
+                         f"entry with supersedes=['{old}'] and no `retires`; then pass retires=['{old}'] when you "
+                         f"append it to a proposal. Canon's entry is retired at the land. Nothing was written.")
+
+    def check_retire_in_proposal(self, actor, proposal_id, old, *, held, canon_now, canon_at_branch):
+        """In a proposal a write retires an entry canon holds, or one this proposal added. For an
+        entry canon holds, canon's copy must be the one the proposal was cut from: the comparison is
+        canon's tip against the proposal's branch point, never against the proposal's own copy, so
+        the same call sent twice passes."""
+        if canon_now is not None:
+            if canon_at_branch != canon_now:
+                self.es.log(actor, "proposal_append_entry", target_ref=PROP + proposal_id, target_path=old,
+                            outcome="denied", detail={"reason": "retires: canon's entry changed after the proposal was cut"})
+                raise Denied(f"{old} landed or changed in canon after proposal {proposal_id} was cut, so this "
+                             f"proposal cannot retire it. Open a new proposal from current canon; "
+                             f"proposal_retract_path does not repair this. Nothing was written.")
+        elif not held:
+            self.es.log(actor, "proposal_append_entry", target_ref=PROP + proposal_id, target_path=old,
+                        outcome="denied", detail={"reason": "retires: neither canon nor the proposal holds the old path"})
+            raise Denied(f"neither canon nor proposal {proposal_id} holds {old}. `retires` acts on an entry canon "
+                         f"holds or one this proposal added. For an entry that is in neither, append with "
+                         f"supersedes=['{old}'] and no `retires`. Nothing was written.")
+
+    def check_retirable(self, actor, op, old, envelope, new_path):
+        """An entry is retired once, in favour of one entry. Returns True when it is already
+        retired in favour of the entry being written (the write then leaves it as it is, so a seat
+        can send its successor again), False when it is still to be retired."""
+        if envelope.get("status") != "superseded":
+            return False
+        by = envelope.get("superseded_by")
+        by = by if isinstance(by, list) else [by] if by else []
+        if by == [new_path]:
+            return True
+        self.es.log(actor, op, target_path=old, outcome="denied",
+                    detail={"reason": "retires: the entry is already superseded", "superseded_by": by})
+        raise Denied(f"{old} is already superseded" + (f", by {', '.join(by)}" if by else "") + ". An entry is "
+                     f"retired once. Read it with entry_read (the read follows it to its living edition) and "
+                     f"name that entry in `retires` instead. Nothing was written.")
+
     # ---------------------------------------------------------------- a proposal's state
     def check_not_staged(self, proposal_id):
         # a staged proposal is frozen for review — the airlock's chamber must hold exactly what was staged
@@ -307,7 +380,7 @@ class Rules:
 
     # ---------------------------------------------------------------- a proposal's log entry
     @staticmethod
-    def check_log_entry(copy_from):
+    def check_log_entry(copy_from, retires=()):
         """A proposal's entry under meta/log/ is its narrative: the account of this land. The
         server names it and numbers it with canon's next number, so no seat types the number and
         nothing of the name is checked here (the practitioner's ruling, 2026-11-28). Keyed on the
@@ -315,6 +388,9 @@ class Rules:
         if copy_from:
             raise Denied("a proposal's log entry is the account of THIS land and is written for it; "
                          "copy_from is refused on meta/log. Copy an old narrative to another path.")
+        if retires:
+            raise Denied("a proposal's log entry retires nothing: a land's account is never superseded. "
+                         "Give `retires` on the entry that takes the old entry's place.")
 
     # ---------------------------------------------------------------- a proposal is a bid for one number
     def check_bid_current(self, actor, proposal_id, held_seq, next_seq):

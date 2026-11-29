@@ -368,4 +368,38 @@ assert es9.rows[-1] == ("Wren", "proposal_rebid", "denied", "not the proposal's 
 assert "reconcile with current canon" in refused(off.require_reconciled, "Nova", "proposal_rebid")   # never freed
 print("19. bid: a stale one is not rewritten by an append; a re-bid needs a narrative, a stale bid, a note and the creator")
 
-print("\nOK -- nineteen rules, each checked alone.")
+# ---- 20. one write supersedes whole: `retires`
+assert Rules.check_retires("practice/new.md", None) == [] and Rules.check_retires("practice/new.md", []) == []
+assert Rules.check_retires("practice/new.md", ["practice/old", "practice/old.md", " practice/b.md "]) == [
+    "practice/old.md", "practice/b.md"]                                        # stored with .md, once each
+assert "does not retire itself" in refused(Rules.check_retires, "practice/new.md", ["practice/new"])
+for under in ("messages/m1.md", "vantages/v1"):
+    assert "does not act under messages/ or vantages/" in refused(Rules.check_retires, "practice/new.md", [under])
+for bad in ("practice/a,b", "practice/[x]", "practice/a---b"):
+    assert "a comma, a bracket or '---'" in refused(Rules.check_retires, "practice/new.md", [bad]), bad
+assert "holds an empty path" in refused(Rules.check_retires, "practice/new.md", ["  "])
+assert "a proposal's log entry retires nothing" in refused(Rules.check_log_entry, "", ["practice/old.md"])
+es10 = _Store(git)
+r10 = Rules(es10)
+assert refused(r10.check_retire_on_perspective, "Wren", "practice/old.md", True) is None
+assert "is not on your perspective" in refused(r10.check_retire_on_perspective, "Wren", "practice/old.md", False)
+in_prop = lambda **kw: refused(r10.check_retire_in_proposal, "Wren", "p-1", "practice/old.md", **kw)
+assert in_prop(held=True, canon_now=b"x", canon_at_branch=b"x") is None        # canon holds it, as the proposal was cut
+assert in_prop(held=True, canon_now=None, canon_at_branch=None) is None        # the proposal added it
+assert "landed or changed in canon after proposal p-1 was cut" in in_prop(held=True, canon_now=b"y", canon_at_branch=b"x")
+assert "landed or changed in canon after proposal p-1 was cut" in in_prop(held=False, canon_now=b"y", canon_at_branch=None)
+assert "neither canon nor proposal p-1 holds" in in_prop(held=False, canon_now=None, canon_at_branch=None)
+live = {"status": "active"}
+assert r10.check_retirable("Wren", "entry_write", "practice/old.md", live, "practice/new.md") is False
+gone = {"status": "superseded", "superseded_by": ["practice/new.md"]}
+assert r10.check_retirable("Wren", "entry_write", "practice/old.md", gone, "practice/new.md") is True      # this pair, again
+assert "is already superseded, by practice/new.md" in refused(r10.check_retirable, "Wren", "entry_write",
+                                                              "practice/old.md", gone, "practice/other.md")
+assert [row[3] for row in es10.rows] == ["retires: the old path is not on the perspective",
+                                         "retires: canon's entry changed after the proposal was cut",
+                                         "retires: canon's entry changed after the proposal was cut",
+                                         "retires: neither canon nor the proposal holds the old path",
+                                         "retires: the entry is already superseded"], es10.rows
+print("20. retires: its form; the old entry must be on the ref written, as canon held it at the cut, and not yet retired")
+
+print("\nOK -- twenty rules, each checked alone.")

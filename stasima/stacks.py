@@ -422,6 +422,57 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             out["note"] = "The server cannot place this bid on canon's line, so it lists no lands. Read canon_diff."
         return out
 
+    def _with_retires(supersedes, retires):
+        """A write that retires an entry supersedes it: each `retires` path joins the new entry's
+        `supersedes`, written with `.md`, once."""
+        out = list(supersedes or [])
+        named = {p if p.endswith(".md") else p + ".md" for p in out}
+        return (out + [p for p in retires if p not in named]) or None
+
+    def _retirements(seat, op, btip, new_path, retires, proposal_id=None):
+        """What a `retires` write adds to its commit, and what it reports: each old entry, read from
+        the ref being written at `btip`, with two envelope lines changed and nothing else. The seat
+        sends no old body, so the old entry cannot change in its hands. Keyed to the CAS attempt's
+        tip, like the other guards."""
+        entries, report = [], []
+        if not retires:
+            return entries, report
+        canon_tip = store.resolve_ref(store.canon_ref)
+        base = store.merge_base(canon_tip, btip) if proposal_id is not None and canon_tip and btip else None
+        for old in retires:
+            blob = _blob_at(btip, old)
+            if proposal_id is None:
+                rules.check_retire_on_perspective(seat, old, blob is not None)
+            else:
+                rules.check_retire_in_proposal(seat, proposal_id, old, held=blob is not None,
+                                               canon_now=_blob_at(canon_tip, old),
+                                               canon_at_branch=_blob_at(base, old))
+            try:
+                stored = entry_store.source_text(blob, strict=True)
+                already = rules.check_retirable(seat, op, old, entry_store.parse_text(stored)[0], new_path)
+                retired = None if already else entry_store.retire(stored, new_path)
+            except (UnicodeDecodeError, ValueError, TypeError) as e:
+                _log(seat, op, target_path=old, outcome="denied",
+                     detail={"reason": "retires: the entry cannot be retired", "msg": str(e)[:200]})
+                raise Denied(f"{old} cannot be retired by this write: {e}. Nothing was written.")
+            if retired is None:
+                report.append({"path": old, "superseded_by": new_path, "already": True})
+                continue
+            envelope, body = entry_store.parse_text(retired)
+            entries.append((old, envelope, body, retired))
+            report.append({"path": old, "superseded_by": new_path})
+        return entries, report
+
+    def _retired_at(commit, new_path, retires):
+        """The retirements a commit holds for a `retires` write: what a replayed call reports."""
+        held = []
+        for old in retires:
+            blob = _blob_at(commit, old)
+            env = entry_store.parse(blob)[0] if blob is not None else {}
+            if env.get("status") == "superseded" and env.get("superseded_by") == [new_path]:
+                held.append({"path": old, "superseded_by": new_path})
+        return held
+
     def _write(ref, path, build, author, op_id, *, index=True):
         # The rule, then storage: the name check runs before anything reaches git, and the entry
         # store commits and then indexes. `build(tip)` returns the entries to write as
@@ -486,10 +537,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                    supersedes: list[str] | None = None, status: str = "active",
                    superseded_by: list[str] | None = None,
                    vantage: str = "", vantage_title: str = "", tick: str = "",
-                   thread: str = "", copy_from: str = "") -> dict:
+                   thread: str = "", copy_from: str = "", retires: list[str] | None = None) -> dict:
         """Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
-        body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
-        unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
+        body — refused; revise with a new entry that names the old one in `retires`: one commit
+        writes the new entry, adds the old path to its `supersedes`, and retires the old entry on
+        your perspective (its `status` and `superseded_by`; nothing else of it changes, and you do
+        not send its body). Canon's entry is retired at a land: pass `retires` again when you
+        append to a proposal. `vantage` records what the entry
         was written against, same commit. `tick` (under `state/` only) declares the seat's state
         label, and the answer carries the `state_line`. A number the seat has declared is refused.
         The next number is the first after the seat's last tick; any other is warned about once
@@ -512,6 +566,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         _authz(seat, "entry_write", ref, path)
         _binding_stamp = principal.stamp
         tick = rules.check_tick(tick, domain)
+        retires = rules.check_retires(path, retires)
+        supersedes = _with_retires(supersedes, retires)
         _require_reconciled(seat, "entry_write")      # reconcile, then the join: the taught order
         _join_gate(seat, "entry_write", domain=domain, tick=tick)
         if thread:
@@ -539,6 +595,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         vap_path = f"vantages/{op_id}-vap.md" if vantage else None
         vap_holder = {}
         ticked = {}
+        retired = []
 
         def build(btip):
             # per-tip work, re-run on a CAS retry: guard + pins + composition all keyed to `btip`
@@ -570,7 +627,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                            "coordinates": [path]}
                 vap_holder["env"] = vap_env
                 entries.append((vap_path, vap_env, vantage))
-            return entries
+            more, retired[:] = _retirements(seat, "entry_write", btip, path, retires)
+            return entries + more
 
         try:
             r = _write(ref, path, build, seat, op_id)        # git, then the map ...
@@ -585,6 +643,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             _log(seat, "entry_write", target_ref=ref, target_path=path, op_id=op_id,
                  result_oid=r.oid, detail={"replayed": True})
             out["replayed"] = True
+            if retires and _retired_at(r.oid, path, retires):
+                out["retired"] = _retired_at(r.oid, path, retires)
             if replay is not None and _copy_of(replay[0].get("provenance")):
                 out["copy_of"] = _copy_of(replay[0]["provenance"])
                 out["provenance"] = replay[0]["provenance"]
@@ -600,6 +660,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             detail = dict(detail or {}, tick=ticked["tick"], last_tick=ticked["warned_at"], warned=True)
         if ticked.get("tick"):        # a state update: hand back the line the seat now ends its turns with
             out.update(_standing(seat, r.oid))
+        if retired:                   # the old entries this write retired, on this perspective
+            out["retired"] = list(retired)
+            detail = dict(detail or {}, retires=[d["path"] for d in retired])
         if envelope.get("provenance"):
             if copied:
                 detail = dict(detail or {}, copy_of=copied.address)
@@ -720,7 +783,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 tags: list[str] | None = None, references: list[str] | None = None,
                 supersedes: list[str] | None = None, status: str = "active",
                 superseded_by: list[str] | None = None, origin_author: str = "",
-                thread: str = "", copy_from: str = "") -> dict:
+                thread: str = "", copy_from: str = "", retires: list[str] | None = None) -> dict:
         """Appends one entry to a proposal at `<domain>/<slug>.md`, creating the proposal if
         `proposal_id` is new. Reconcile first — refused otherwise. A proposal lands with one log
         entry, its narrative: append it with `domain='meta/log'` and `slug=''`. The server names it
@@ -732,7 +795,10 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         work needs `origin_author` — refused otherwise. `copy_from` ('<Source>:<path>', or
         '<Source>/<Seat>:<path>' for a perspective) copies a living entry from another canon: send
         `body=''`; the server reads the body and writes `provenance` and `origin_author`. With it, an
-        empty `domain` and `slug` keep the source's path; give both to rename the copy. Refused
+        empty `domain` and `slug` keep the source's path; give both to rename the copy.
+        `retires` names the entries this one retires: the same commit adds them to its `supersedes`
+        and retires each (its `status` and `superseded_by`; nothing else of it changes, and you do
+        not send its body). It acts on an entry canon holds, or one this proposal added. Refused
         before the seat's ::1 state update. Only the practitioner lands. Class: origin."""
         seat = principal.name   # the desk resolved WHO; the record carries the name
         ref = prop_ref(proposal_id)
@@ -758,8 +824,10 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         _check_not_staged(proposal_id)
         _check_not_closed(proposal_id)
         _require_reconciled(seat)
+        retires = rules.check_retires(path, retires)
+        supersedes = _with_retires(supersedes, retires)
         if is_log:
-            rules.check_log_entry(copy_from)
+            rules.check_log_entry(copy_from, retires)
             held_bid = _bid(proposal_id)
             rules.check_bid_current(seat, proposal_id, held_bid and held_bid["seq"], next_seq)
         replay = _replayed(ref, path, op_id) if copy_from else None
@@ -798,10 +866,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         if _binding_stamp:
             envelope.update(_binding_stamp)
 
+        retired = []
+
         def build(btip):
             _keep_provenance(envelope, btip, path, body)
             _pin(envelope, seat, btip)
-            entries = [(path, envelope, body)]
+            more, retired[:] = _retirements(seat, "proposal_append_entry", btip, path, retires, proposal_id)
+            entries = [(path, envelope, body)] + more
             if is_log:
                 # one narrative for each proposal, kept by the server: any other log entry the
                 # proposal added leaves in the same commit (a proposal from before this rule)
@@ -831,13 +902,19 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             _log(seat, "proposal_append_entry", target_ref=ref, target_path=path, op_id=op_id,
                  result_oid=r.oid, detail={"replayed": True})
             out["replayed"] = True
+            if retires and _retired_at(r.oid, path, retires):
+                out["retired"] = _retired_at(r.oid, path, retires)
             held = _blob_at(r.oid, path)
             prov = entry_store.parse(held)[0].get("provenance") if held is not None else None
             if _copy_of(prov):
                 out["copy_of"], out["provenance"] = _copy_of(prov), prov
             return out
+        detail = {"copy_of": copied.address} if copied else {}
+        if retired:                   # the old entries this append retired, in this proposal
+            out["retired"] = list(retired)
+            detail["retires"] = [d["path"] for d in retired]
         _log(seat, "proposal_append_entry", target_ref=ref, target_path=path, op_id=op_id, result_oid=r.oid,
-             detail={"copy_of": copied.address} if copied else None)
+             detail=detail or None)
         if envelope.get("provenance"):
             out["copy_of"] = _copy_of(envelope["provenance"])
             out["provenance"] = envelope["provenance"]
