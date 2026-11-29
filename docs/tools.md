@@ -235,10 +235,12 @@ entry's vantages. `detail='full'` adds each vantage's `body`. After context loss
 ### `message_send` — origin
 
 Sends a message to one or more seats: an entry under `messages/` on the sender's
-perspective, indexed into each recipient's inbox. `coordinates` lists entry paths the message
-points to. `supersedes` retires the sender's own earlier message. `thread` chains it to
-declared work. Reconcile first — refused otherwise. Refused before the seat's ::1 state
-update. Class: origin.
+perspective, indexed into each recipient's inbox. A recipient is an exact seat name: a
+name that differs from a seat's only in case is refused; a name no seat holds is sent and
+returned in `no_seat`. `coordinates` lists entry paths the message points to.
+`supersedes` retires the sender's own earlier message; any other path is refused.
+`thread` chains it to declared work. Reconcile first — refused otherwise. Refused before
+the seat's ::1 state update. Class: origin.
 
 **Parameters**
 - `seat` (string, required)

@@ -263,3 +263,51 @@ class Rules:
                              f"on this one, write an entry of your own that references it and give "
                              f"that entry its vantage (entry_write with vantage=). To change its "
                              f"author's mind, send a message.")
+
+    # ---------------------------------------------------------------- a message's header
+    PRACTITIONER = "practitioner"   # the practitioner's inbox: a known name that has no perspective
+
+    def check_recipients(self, sender, recipients, path, op_id):
+        """A recipient is an exact seat name: the name is the inbox address, matched as one string.
+        A name that differs from a seat's only in case (or by spaces around it) reaches an inbox
+        nobody reads, so it is refused, and the refusal gives the name as the seat holds it. A name
+        no seat holds is allowed, because a message may wait for a seat that has not arrived here;
+        those names are returned so the sender is told. The check ran nowhere before: every name
+        was accepted in silence."""
+        if not recipients or any(not isinstance(r, str) or not r.strip() for r in recipients):
+            self.es.log(sender, "message_send", target_path=path, op_id=op_id, outcome="denied",
+                        detail={"reason": "no recipient, or a blank one"})
+            raise Denied("a message has recipients, and only they see it: give `recipients` as a list of "
+                         "one or more exact seat names (seat_list returns them)")
+        seats = {r.name[len(PERSP):] for r in self.store.list_refs(PERSP)} | {self.PRACTITIONER}
+        no_seat = []
+        for name in recipients:
+            if name in seats:
+                continue
+            near = sorted(s for s in seats if s.casefold() == name.strip().casefold())
+            if near:
+                self.es.log(sender, "message_send", target_path=path, op_id=op_id, outcome="denied",
+                            detail={"reason": "recipient differs from a seat only in case or spacing",
+                                    "given": name, "seat": near[0]})
+                raise Denied(f"recipient {name!r} is not a seat here, and {near[0]!r} is. A seat's name is "
+                             f"its inbox address, matched as one exact string: send to {near[0]!r}.")
+            no_seat.append(name)
+        return no_seat
+
+    def check_message_supersedes(self, sender, supersedes, path, op_id):
+        """`supersedes` on a message retires the SENDER'S OWN earlier message; returns the paths in
+        their stored form. A path that is not a message on the sender's perspective was accepted
+        and then ignored at every read, so the sender never learned the edge did nothing. It is
+        refused."""
+        out = []
+        for p in supersedes or []:
+            p = p if p.endswith(".md") else p + ".md"
+            mine = p.startswith("messages/") and p != path and self.es.exists(PERSP + sender, p)
+            if not mine:
+                self.es.log(sender, "message_send", target_path=path, op_id=op_id, outcome="denied",
+                            detail={"reason": "supersedes names no message of the sender's", "given": p})
+                raise Denied(f"supersedes names {p}, which is not an earlier message you sent. A message "
+                             f"retires only its sender's own earlier message: give that message's path, "
+                             f"messages/<its op_id>.md, or leave `supersedes` out.")
+            out.append(p)
+        return out
