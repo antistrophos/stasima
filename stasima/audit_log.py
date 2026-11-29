@@ -63,12 +63,22 @@ class AuditLog(ABC):
     def is_read(self, seat: str, message_path: str) -> bool: ...
 
 
+# How long a statement waits for another process's lock before it fails with "database is locked".
+# An audit append comes AFTER its write has reached git, so giving up here is the worst outcome: the
+# caller is told the write failed, git holds it, and no row records it. Waiting is the right cost.
+# The wait is not a queue: sqlite retries on a backoff, and writers that keep taking the lock can
+# hold one waiter off for seconds. Measured on a desktop: with three processes appending at once, a
+# single append waited 1.9 s; with eight, 4.97 s, and appends then failed at the former 5 s limit.
+# A CI runner failed at three. Thirty seconds is longer than any burst this server makes.
+BUSY_WAIT_MS = 30000
+
+
 def _wal(conn, db_path):
     """WAL + a busy timeout for a file-backed sqlite opened by more than one process (the fleet
     service holds it open for life; the cockpit and admin CLI open the same file). WAL lets readers
     and the single writer proceed instead of the rollback-journal whole-db exclusive lock that
     stalls cross-process writers (the arrival-hang class). Unsupported on :memory:, so skip there."""
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(f"PRAGMA busy_timeout={BUSY_WAIT_MS}")
     if db_path != ":memory:":
         conn.execute("PRAGMA journal_mode=WAL")
 
