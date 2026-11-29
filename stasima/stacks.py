@@ -29,9 +29,8 @@ import contextvars
 import inspect
 from dataclasses import dataclass, field
 
-from .local_capstore import (LocalCapStore, Identity, PathNotFound, RefNotFound, StaleRef,
+from .local_capstore import (LocalCapStore, Identity, PathNotFound, RefNotFound,
                             CapStoreError, PERSP_PREFIX as PERSP, PROP_PREFIX as PROP)
-from .map_index import index_entry
 from .search import find_entries
 from . import lexical
 from .authz import Denied
@@ -141,6 +140,14 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         return reg
 
     has_map = index is not None and embedder is not None
+
+    # Storage: the git store, the map index and the audit log behind one object. The helpers below
+    # are its methods under the names this module has always called them by; nothing in them decides
+    # whether an act is allowed.
+    es = entry_store.EntryStore(store, index, embedder, audit, session=_session_label.get)
+    _log, _index, _pin = es.log, es.index, es.pin
+    _exists, _blob_at = es.exists, es.blob_at
+    _canon_cursor, _reconciled_cursor = es.canon_cursor, es.reconciled_cursor
 
     def persp_ref(iid): return PERSP + iid
     def prop_ref(pid): return PROP + pid
@@ -292,11 +299,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         return None
 
     def _commit_retry(ref, path, build, author, op_id):
-        # `build(tip)` -> {path: content-str}, composed FRESH per CAS attempt so all per-tip work —
-        # the mechanical pins, the immutability guard, the fold's reuse guard — is keyed to the very
-        # oid passed as expected_parent. A StaleRef retry therefore re-runs guards and re-pins against
-        # the new tip; nothing stamped or checked against a superseded tip can survive into the commit.
-        # A multi-file build is the atomic-fold carrier: entry and vantage land together or not at all.
+        # The rule runs here, the commit in the entry store: a name that differs from a seat's only
+        # in case would fork an identity, so it never reaches git.
         if ref.startswith(PERSP):
             clash = _name_collision(author)
             if clash:
@@ -304,31 +308,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 raise Denied(f"a perspective '{clash}' already exists; '{author}' differs only in case "
                              f"and would FORK your identity (names are case-sensitive). "
                              f"Call seat_announce again as '{clash}' and use that exact string — one name, forever.")
-        for attempt in range(2):
-            tip = store.resolve_ref(ref)
-            changes = {p: c.encode() for p, c in build(tip).items()}
-            try:
-                return store.commit(ref, changes, f"KIP {path}",
-                                    Identity(author), expected_parent=tip, op_id=op_id)
-            except StaleRef:
-                if attempt == 1:
-                    raise
-
-    def _index(ref, path, is_canon, author, oid, envelope, body):
-        if has_map:
-            index_entry(index, embedder, ref=ref, path=path, is_canon=is_canon,
-                        authoring_instance=author, content_oid=oid, envelope=envelope, body=body)
-
-    def _log(actor, op, **kw):
-        if audit is not None:
-            tag = _session_label.get()
-            if tag:
-                # session-labelled audit (the http transport): every row names the transport
-                # session it came from — forensics, not identity
-                d = dict(kw.get("detail") or {})
-                d.setdefault("session", tag)
-                kw["detail"] = d
-            audit.append(actor, op, **kw)
+        return es.commit(ref, path, build, author, op_id)
 
     def _authz(actor, op, ref=None, path=None):
         if authz is None:
@@ -376,30 +356,6 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                      f"and {op} opens after it. Write it: {JOIN_CALL.format(seat=seat)}. Reads, "
                      f"canon_diff, and canon_reconcile are open now.")
 
-    def _exists(ref, path):
-        try:
-            store.read_blob(ref, path)
-            return True
-        except (PathNotFound, RefNotFound):
-            return False
-
-    def _canon_cursor(actor):
-        # the canon oid the instance last pulled — a server-tracked audit fact, not a self-claim.
-        # Index-served tail lookup: one row, not the seat's whole canon_pull history (this runs on
-        # every write via _pin, and once per seat in seat_list).
-        if audit is None:
-            return None
-        ev = audit.latest(actor=actor, op="canon_pull")
-        return ev["result_oid"] if ev else None
-
-    def _reconciled_cursor(actor):
-        # the canon oid the instance last RECONCILED with (its reconcile_report row) — the diff base:
-        # what the seat has taken up, as opposed to what it has merely been shown
-        if audit is None:
-            return None
-        ev = audit.latest(actor=actor, op="reconcile_report")
-        return (ev.get("detail") or {}).get("canon_cursor") if ev else None
-
     def _diff_order(path):
         # meta/log/<hex>.md sorts by its sequence VALUE (git's lexical order put ::10 before ::2 —
         # Alidade's cold-arrival finding); logs lead, everything else follows in path order
@@ -409,29 +365,6 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             except ValueError:
                 pass
         return (1, 0, path)
-
-    def _pin(envelope, seat, tip):
-        """The mechanical two-clock pin, stamped on EVERY write: the author's canon cursor
-        (`canon_state`, server-sourced — the shared primitive VAP introduced) and the target ref's
-        commit position (`instance_depth`, parent-count+1 — monotonic per ref, survives a reindex
-        because it rides the envelope). Deliberately NOT the declared personal label: the clock
-        sweep proved the seq is a declared, social fact the server must never pretend to derive.
-        `tip` is the CAS attempt's expected_parent — pin and precondition share one oid, so a retry
-        re-pins. A parentless first commit is depth 1 (no fallback: a fresh perspective is BORN at 1;
-        a proposal branch is created from canon before its first commit, so its tip already exists).
-        Both faces of an atomic fold share one commit, hence one depth."""
-        envelope.setdefault("canon_state", _canon_cursor(seat) or "")
-        envelope["instance_depth"] = (store.commit_count(tip) + 1) if tip else 1
-        return envelope
-
-    def _blob_at(tip, path):
-        # the blob at `path` in commit `tip`'s tree, or None — the tip-keyed read the guards use
-        if tip is None:
-            return None
-        try:
-            return store.read_blob_at(tip, path)
-        except (PathNotFound, RefNotFound):
-            return None
 
     def _check_immutable(actor, tip, path, new_body):
         # bodies are immutable; a same-path write with a different body must supersede to a new slug.
