@@ -110,7 +110,11 @@ try:
     bad = c.post("/approve", data={"txn": txn, "code": "000000"})
     assert bad.status_code == 401 and "refused" in bad.text, (bad.status_code, bad.text[:120])
 
-    good = c.post("/approve", data={"txn": txn, "code": totp_at(secret, int(time.time() // 30))},
+    # ONE window for the whole test. The replay in step 4 must send this SAME code. A code computed
+    # again from the clock is a NEW code whenever a 30-second boundary falls between the two
+    # requests, and the server is right to approve a new window: the test then failed with 302.
+    window = int(time.time() // 30)
+    good = c.post("/approve", data={"txn": txn, "code": totp_at(secret, window)},
                   follow_redirects=False)
     assert good.status_code == 302, (good.status_code, good.text[:120])
     code = urllib.parse.parse_qs(urllib.parse.urlparse(good.headers["location"]).query)["code"][0]
@@ -148,7 +152,7 @@ try:
         "response_type": "code", "client_id": cid, "redirect_uri": "http://127.0.0.1:9/cb",
         "code_challenge": challenge2, "code_challenge_method": "S256", "state": "z2"})
     txn2 = urllib.parse.parse_qs(urllib.parse.urlparse(auth2.headers["location"]).query)["txn"][0]
-    replay = c.post("/approve", data={"txn": txn2, "code": totp_at(secret, int(time.time() // 30))})
+    replay = c.post("/approve", data={"txn": txn2, "code": totp_at(secret, window)})
     assert replay.status_code == 401, "a consumed TOTP window must not approve twice: " + str(replay.status_code)
     print("4. TOTP replay guard OK (a consumed window is refused a second time)")
 
