@@ -1381,11 +1381,15 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     # ---------------------------------------------------------------- SUP: per-instance state ↔ canon coherence
     if audit is not None:
         @op("origin")
-        def canon_diff(principal) -> dict:
+        def canon_diff(principal, include_superseded: bool = False) -> dict:
             """Lists what changed in canon since this seat last reconciled: changed entries as pointers,
             the most recent land narratives in full (`logs_in_full`, default 8), older ones as pointers.
-            Records the pull. Call before `canon_reconcile`; calling twice returns the same diff until
-            then. A first pull is marked `first_pull`. Class: origin."""
+            An entry retired since then comes as one line in `retired` (its path and `superseded_by`),
+            not as a pointer. A first pull leaves retired entries out and counts them
+            (`superseded_left_out`), except one you hold a live copy of, which comes in `retired`.
+            `include_superseded=true` returns every pointer. Records the pull. Call before
+            `canon_reconcile`; calling twice returns the same diff until then. A first pull is marked
+            `first_pull`. Class: origin."""
             seat = principal.name   # the desk resolved WHO; the record carries the name
             tip = store.resolve_ref(store.canon_ref)
             # the diff BASE is the last reconciled position, not the last pull (Mercurius's finding:
@@ -1393,9 +1397,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             # response re-pulled into an empty diff it had not earned). The pull still leaves its row,
             # which is what the reconcile hinge reads as proof the current tip was read.
             prev = _reconciled_cursor(seat)
+            # a cursor this canon's history does not hold (another repository, a rewound canon) has
+            # no diff to give: answer as a first pull, and say so. It answered an empty diff before.
+            lost = bool(prev and tip and prev != tip and not store.is_ancestor(prev, tip))
+            first = prev is None or lost
             if tip is None:
                 paths = []
-            elif prev is None:
+            elif first:
                 paths = store.list_paths(store.canon_ref)        # first pull: all of current canon
             else:
                 paths = store.changed_paths(prev, tip)
@@ -1408,12 +1416,37 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             log_paths = [p for p in paths if _diff_order(p)[0] == 0]
             in_full = set(log_paths[-pull_logs_in_full:]) if pull_logs_in_full > 0 else set()
             changed, logs, pointers = [], [], 0
+            retired, left_out = [], 0
+            own_tip = store.resolve_ref(persp_ref(seat))
+
+            def live_at(commit, p):
+                # does `commit` hold `p` as an entry that is not superseded?
+                blob = _blob_at(commit, p)
+                return blob is not None and entry_store.parse(blob)[0].get("status") != "superseded"
+
             for p in paths:
                 try:
                     envelope, body = entry_store.read(store, store.canon_ref, p)
                 except (PathNotFound, RefNotFound):
                     changed.append({"path": p, "removed": True})  # gone in canon (append-only guards should make this unreachable)
                     continue
+                if envelope.get("status") == "superseded" and not include_superseded:
+                    # A retirement is one line, computed from git: the path and where it went. On a
+                    # first pull only a retirement that makes the seat's own copy stale is a line;
+                    # the rest are counted. An entry that was already retired at the seat's cursor
+                    # and changed again falls through to a full pointer: a land must never do that,
+                    # and the diff shows it if one ever did.
+                    by = envelope.get("superseded_by")
+                    by = by[0] if isinstance(by, list) and len(by) == 1 else by
+                    if first:
+                        if live_at(own_tip, p):
+                            retired.append({"path": p, "superseded_by": by})
+                        else:
+                            left_out += 1
+                        continue
+                    if not (_blob_at(prev, p) is not None and not live_at(prev, p)):
+                        retired.append({"path": p, "superseded_by": by})
+                        continue
                 changed.append({"path": p, "title": envelope.get("title", ""), "type": envelope.get("type", ""),
                                 "status": envelope.get("status", "")})
                 if envelope.get("type") == "log":
@@ -1424,13 +1457,21 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             _log(seat, "canon_pull", target_ref=store.canon_ref, result_oid=tip,
                  detail={"from": prev, "changed": paths})
             out = {"canon_tip": tip, "from": prev, "changed_count": len(changed), "changed": changed,
+                   "retired": retired,
                    "logs": logs, "logs_in_full": len(logs), "logs_as_pointers": pointers}
-            if prev is None and tip is not None:
+            if first and tip is not None:
                 out["first_pull"] = True
-                out["note"] = (f"first pull: all {len(changed)} canon entries as pointers; the {len(logs)} most "
+                out["superseded_left_out"] = left_out
+                out["note"] = (f"first pull: {len(changed)} canon entries as pointers; the {len(logs)} most "
                                f"recent land narratives in full, {pointers} older as pointers. Read the "
                                f"orientation (announce) and the suite manifest first; entry_read what governs "
                                f"your next act; canon_reconcile when you have taken it up.")
+                if left_out:
+                    out["note"] += (f" {left_out} retired entries are left out: a read of one follows it to "
+                                    f"its living edition; include_superseded=true lists them.")
+                if lost:
+                    out["note"] = (f"Your last reconciled canon ({prev[:12]}) is not in this canon's history, so "
+                                   f"this pull is answered as a first pull. ") + out["note"]
             return out
 
         @op("origin")

@@ -19,6 +19,25 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### `canon_diff` shows a retirement as one line
+
+`canon_diff` returned every changed entry as a pointer, a retired one among them, so a returning
+seat read a retirement as one more changed entry. The request Cairn carried, taken by the
+practitioner as designed (2026-11-28):
+
+- **An entry retired since the seat's last reconcile comes as one line** in `retired`: its `path`
+  and `superseded_by`. It has no pointer in `changed`. The line is computed from git over the range
+  the call already diffs, so it covers every retirement ever landed, and nothing is stored for it.
+- **A first pull leaves retired entries out and counts them** (`superseded_left_out`). A read of
+  one follows it to its living edition. The exception is a retired entry the seat holds a live copy
+  of on its own perspective: that retirement comes as a line, because it makes the copy stale.
+- **`include_superseded=true` returns every pointer,** as before.
+- **A cursor that canon's history does not hold is answered as a first pull,** and the note says
+  so. It answered an empty diff before.
+- An entry that was already retired at the seat's cursor and changed again comes as a full
+  pointer. A land must never make that change; the diff shows it if one ever did.
+- New `diff_retirements_test.py`.
+
 ### A land holds the pair: two rules at the stage and at the land
 
 In the first deployment's canon one retirement landed six lands after its successor; for those six
