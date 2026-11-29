@@ -27,7 +27,8 @@ _ADDRESS = re.compile(r"^(?P<source>[A-Za-z0-9_-]+)(?:/(?P<seat>[^@:/]+))?(?:@(?
 
 class Rules:
     def __init__(self, es: entry_store.EntryStore, *, authz=None, airlock=None, join_gate: bool = True,
-                 reconcile_gate: bool = True, copies=None, deployment_name: str = ""):
+                 reconcile_gate: bool = True, copies=None, deployment_name: str = "",
+                 orientation_base: str = "technical/orientation", entry_types=()):
         self.es = es
         self.store = es.store
         self.authz = authz
@@ -36,6 +37,10 @@ class Rules:
         self.reconcile_gate_on = reconcile_gate
         self.copies = copies                    # the canons this deployment copies from, to check an address
         self.deployment_name = deployment_name
+        # where the path decides an entry's type (see `entry_type`)
+        self.path_types = (("state/", "state"), ("argot/", "arg"), ("meta/log/", "log"),
+                           (orientation_base.rstrip("/") + "/", "ori"))
+        self.entry_types = tuple(entry_types or ())    # types the practitioner added (config `entry_types`)
         self._joined_cache = set()   # seats known to have joined — a join is never undone
 
     # ---------------------------------------------------------------- who may do what
@@ -369,3 +374,60 @@ class Rules:
         if got is None:
             return f"The source {source} could not be read, so the server cannot check it."
         return None if got else f"The source {source} holds no entry at that address."
+
+    # ---------------------------------------------------------------- an entry's type and status
+    # Types that a tool writes: a seat never gives them.
+    TOOL_TYPES = {"msg": "message_send", "vap": "vantage_write", "reconciliation": "canon_reconcile"}
+    # Types every deployment has. A deployment also has each type one of its entries already
+    # carries, and each the practitioner lists in the config (`entry_types`).
+    BASE_TYPES = frozenset({"kno", "ref", "map"})
+    STATUSES = ("active", "superseded")
+
+    def path_type(self, path):
+        """The type the path decides, or None: an entry under `state/` is a state entry, one under
+        `argot/` is a definition in the dictionary, one under `meta/log/` is a land's narrative, one
+        under the orientation folder is an arrival slot."""
+        for prefix, typ in self.path_types:
+            if path.startswith(prefix):
+                return typ
+        return None
+
+    def known_types(self):
+        index = self.es.index_db
+        held = index.types() if index is not None and hasattr(index, "types") else set()
+        return (set(self.BASE_TYPES) | set(self.entry_types) | held) - set(self.TOOL_TYPES) - {t for _, t in self.path_types}
+
+    def entry_type(self, path, type, *, copied=False):
+        """The type an entry at `path` is written with. Where the path decides it, the server sets
+        it and the seat's value is not asked for (the practitioner's ruling, 2026-11-28): the join
+        as taught carries no type, and an argot entry written with none was missing from the
+        dictionary. Elsewhere the type is one this deployment has. A type was free text before: a
+        mistyped one made a new type in silence, and an envelope cannot be changed afterwards.
+        A copy keeps the type its source gave it."""
+        decided = self.path_type(path)
+        if decided:
+            return decided
+        t = type or "kno"
+        if copied:
+            return t
+        if t in self.TOOL_TYPES:
+            raise Denied(f"type {t!r} is written by {self.TOOL_TYPES[t]}, never given: leave `type` out, or "
+                         f"call {self.TOOL_TYPES[t]}")
+        for prefix, typ in self.path_types:
+            if t == typ:
+                raise Denied(f"type {t!r} belongs to an entry under {prefix}, where the server sets it. "
+                             f"{path} is not there: leave `type` out, or write the entry under {prefix}")
+        known = self.known_types()
+        if t not in known:
+            raise Denied(f"type {t!r} is not a type this deployment has (it has: {', '.join(sorted(known))}). "
+                         f"Leave `type` out for an ordinary entry. A new type is the practitioner's to add "
+                         f"(config `entry_types`).")
+        return t
+
+    def check_status(self, status):
+        """`status` is `active` or `superseded`. Search returns only `active`, and a read follows
+        only `superseded` to its successor, so any other word hid an entry from both."""
+        if status not in self.STATUSES:
+            raise Denied(f"status must be 'active' or 'superseded', got {status!r}. To retire an entry, write "
+                         f"its successor with supersedes=[<old path>], then write the old path again, "
+                         f"unchanged, with status='superseded' and superseded_by=[<new path>].")

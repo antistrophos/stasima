@@ -19,6 +19,28 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### An entry's type and status
+
+Both were free text. Measured on the first deployment (2,198 entries, 2026-11-29): 197 of 211
+hand-written entries under `state/` were typed `kno`, and 13 of 95 entries under `argot/` were typed
+`kno` and so were missing from the dictionary. Every `status` was `active` or `superseded`.
+
+- **The path decides the type where it can.** Under `state/` the type is `state`, under `argot/`
+  it is `arg`, under `meta/log/` it is `log`, and under the orientation folder it is `ori`. The
+  server sets it and the call's value is not asked for (the practitioner's ruling, 2026-11-28).
+  A proposal's log entry no longer needs `type='log'`.
+- **Elsewhere a given type must be one the deployment has:** `kno`, `ref`, `map`, any type one of
+  its entries already carries, and any the practitioner lists in the config (`entry_types`). A
+  mistyped type is refused with the list; before, it made a new type in silence. Leaving `type`
+  out still gives `kno`.
+- **A type that a path decides or a tool writes is refused anywhere else:** `arg` outside
+  `argot/`, `msg` by hand, and so on. A copy from another canon keeps its source's type.
+- **`status` is `active` or `superseded`.** Any other word is refused, with the way to retire an
+  entry. Search returns only `active` and a read follows only `superseded`, so another word hid an
+  entry from both.
+- Entries already written keep the type and status they have.
+- New `type_and_status_test.py`; `rules_test.py` checks both rules alone.
+
 ### A pointer that does not resolve is written, and said
 
 - **A write reports the pointers it could not resolve.** `entry_write` and `proposal_append_entry`

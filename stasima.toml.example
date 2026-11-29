@@ -86,6 +86,12 @@ http_port  = 8787
 # Set false only for a scratch server.
 # reconcile_gate = true
 
+# Entry types. A seat may leave `type` out (an ordinary entry, `kno`) or give one this deployment has:
+# kno, ref, map, any type one of its entries already carries, and the types listed here. Any other
+# word is refused, so a mistyped type does not make a new one. The path decides the type under
+# state/, argot/, meta/log/ and the orientation folder.
+# entry_types = ["apo"]
+
 # Per-git-op timeout (s). A local git op is sub-second; a hang means contention, and this bounds it
 # so it fails LOUD instead of hanging forever. 0 = auto: 2s stdio / 20s http. Raise for a huge corpus.
 # The FIRST git op of each server process gets a one-time grace window (cold start: Windows scanning

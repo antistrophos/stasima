@@ -121,6 +121,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                  orientation_text: str = None, orientation_base: str = "technical/orientation",
                  seq_origin: int = CHAT_ERA_FREEZE, deployment_name: str = "",
                  pull_logs_in_full: int = 8, join_gate: bool = True, reconcile_gate: bool = True,
+                 entry_types=(),
                  copy_sources: dict | None = None) -> Stacks:
     """Assemble the back end over its components. The body below is the operational law of the
     practice — every helper and every op, registered by name as it is defined."""
@@ -153,7 +154,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     # The rules: what a call must pass before storage is asked for anything (`rules.py`). Bound here
     # under the names this module has always called them by.
     rules = Rules(es, authz=authz, airlock=airlock, join_gate=join_gate, reconcile_gate=reconcile_gate,
-                  copies=copies, deployment_name=deployment_name)
+                  copies=copies, deployment_name=deployment_name,
+                  orientation_base=orientation_base, entry_types=entry_types)
 
     def _report_unresolved(out, ref, **pointers):
         # pointers that do not resolve are written and SAID, never refused (rules.unresolved)
@@ -360,8 +362,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         """Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
         body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
         unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
-        was written against, same commit. `tick` (under `state/` only) declares the seat's state label;
-        under `state/` the server sets `type` to `state`.
+        was written against, same commit. `tick` (under `state/` only) declares the seat's state label.
+        The path decides `type` under `state/`, `argot/` and the orientation folder; elsewhere leave
+        it out, or give a type this deployment has. `status` is `active` or `superseded`.
         `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
         entry from another canon: send `body=''`; the server reads the body and writes `provenance`.
         With it, an empty `domain` and `slug` keep the source's path; give both to rename the copy.
@@ -392,10 +395,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             title, type, tags = _copy_defaults(copied, title, type, tags)
         lineage = ((copied.provenance, copied.origin_author) if copied else
                    _held_lineage(seat, store.resolve_ref(ref), path, body))
-        if path.startswith("state/"):
-            # where the path decides a field, the server fills it in and the seat's value is not
-            # asked for (the practitioner's ruling, 2026-11-28). The join as taught carries no type.
-            type = "state"
+        rules.check_status(status)
+        type = rules.entry_type(path, type, copied=bool(copied))     # the path decides it where it can
         envelope = _authored_envelope(type, title, slug, status=status, tags=tags, references=references,
                                       supersedes=supersedes, superseded_by=superseded_by, tick=tick,
                                       thread=thread or None)
@@ -578,7 +579,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 thread: str = "", copy_from: str = "") -> dict:
         """Appends one entry to a proposal at `<domain>/<slug>.md`, creating the proposal if
         `proposal_id` is new. Reconcile first — refused otherwise. Exactly one log entry per proposal:
-        `domain='meta/log'`, `slug=<seq>`, `type='log'`, `seq` = canon's `next_seq`. Another seat's
+        `domain='meta/log'`, `slug=<seq>`, `seq` = canon's `next_seq`; the path decides its `type`, as
+        it does under `state/`, `argot/` and the orientation folder. Another seat's
         work needs `origin_author` — refused otherwise. `copy_from` ('<Source>:<path>', or
         '<Source>/<Seat>:<path>' for a perspective) copies a living entry from another canon: send
         `body=''`; the server reads the body and writes `provenance` and `origin_author`. With it, an
@@ -627,6 +629,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             rules.check_attribution(seat, ref, path, body, origin_author)
         if thread:
             _check_thread(thread)
+        rules.check_status(status)
+        type = rules.entry_type(path, type, copied=bool(copied))
         envelope = _authored_envelope(type, title, slug, status=status, tags=tags, references=references,
                                       supersedes=supersedes, superseded_by=superseded_by,
                                       seq=seq.lower() if seq else None,

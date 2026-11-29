@@ -114,6 +114,10 @@ class Config:
     # reconciled with canon's current tip, as a proposal always was (reads are never refused for
     # it). Off only for a scratch server.
     reconcile_gate: bool = True
+    # entry types this deployment has beside the base ones (kno, ref, map), the ones a path decides
+    # (state, arg, log, ori) and the ones a tool writes. A type one of its entries already carries is
+    # also known. A seat that gives any other type is refused: a new type is added here.
+    entry_types: list = field(default_factory=list)
     # Relevance floor for entry_search: hits below it are withheld (a count reports them). None = the
     # embedder's own calibrated default (stub: 0.0 = off — its scores don't separate true from junk).
     # Set only after measuring where YOUR model's true/junk scores separate on YOUR corpus.

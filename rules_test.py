@@ -257,4 +257,31 @@ assert "This deployment holds no entry at that address" in got["New/Bram:practic
 assert "on this proposal or in canon" in r6.unresolved("refs/cap/proposals/p-1", ["practice/typo.md"])["practice/typo.md"]
 print("14. pointers: each one that does not resolve comes back with what the server found; nothing is refused")
 
-print("\nOK -- fourteen rules, each checked alone.")
+# ---- 15. an entry's type: the path decides it where it can
+class _TypedIndex(_Index):
+    def types(self):
+        return {"kno", "arg", "msg", "apo"}        # what this deployment's entries carry
+
+
+r7 = Rules(_Store(git5, _TypedIndex()), entry_types=["sup"], orientation_base="technical/orientation")
+for path, given, want in [("state/s.md", "", "state"), ("state/s.md", "kno", "state"), ("argot/t.md", None, "arg"),
+                          ("meta/log/2f.md", "kno", "log"), ("technical/orientation/conduct.md", "", "ori"),
+                          ("practice/x.md", "", "kno"), ("practice/x.md", None, "kno"), ("practice/x.md", "ref", "ref"),
+                          ("practice/x.md", "apo", "apo"),      # a type an entry here already carries
+                          ("practice/x.md", "sup", "sup")]:     # a type the practitioner added
+    assert r7.entry_type(path, given) == want, (path, given, r7.entry_type(path, given))
+assert "is not a type this deployment has (it has: apo, kno, map, ref, sup)" in refused(r7.entry_type, "practice/x.md", "knoo")
+assert "belongs to an entry under argot/" in refused(r7.entry_type, "practice/x.md", "arg")
+assert "is written by message_send" in refused(r7.entry_type, "practice/x.md", "msg")
+assert r7.entry_type("practice/x.md", "arg", copied=True) == "arg"            # a copy keeps its source's type
+assert r7.entry_type("argot/x.md", "kno", copied=True) == "arg"               # and the path still decides
+assert Rules(_Store(git5)).known_types() == {"kno", "ref", "map"}             # no index: the base types alone
+print("15. type: set by the server under state/, argot/, meta/log/ and the orientation folder; elsewhere one the deployment has")
+
+# ---- 16. an entry's status
+assert refused(r7.check_status, "active") is None and refused(r7.check_status, "superseded") is None
+for bad in ("retired", "Active", "", None):
+    assert "status must be 'active' or 'superseded'" in refused(r7.check_status, bad), bad
+print("16. status: `active` or `superseded`, no other word")
+
+print("\nOK -- sixteen rules, each checked alone.")
