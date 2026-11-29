@@ -200,4 +200,31 @@ assert refused(Rules(es, airlock=_Airlock()).check_not_staged, "p-1") is None
 assert refused(rules.check_not_staged, "p-2") is None                    # no airlock, nothing is ever staged
 print("11. proposal: a closed one and a staged one are refused to seats")
 
-print("\nOK -- eleven rules, each checked alone.")
+# ---- 12. a message's recipients
+git5 = _Git()
+git5.refs[P + "Tilth"] = "a" * 40
+es5 = _Store(git5)
+r5 = Rules(es5)
+M = ("messages/m.md", "m")
+assert r5.check_recipients("Wren", ["Tilth"], *M) == []
+assert r5.check_recipients("Wren", ["Tilth", "Later", "practitioner"], *M) == ["Later"]      # sent, and reported
+assert "send to 'Tilth'" in refused(r5.check_recipients, "Wren", ["tilth"], *M)
+assert "send to 'Tilth'" in refused(r5.check_recipients, "Wren", [" Tilth "], *M)
+assert "send to 'practitioner'" in refused(r5.check_recipients, "Wren", ["Practitioner"], *M)
+for none in ([], None, [""], ["Tilth", " "]):
+    assert "a message has recipients" in refused(r5.check_recipients, "Wren", none, *M), none
+assert [row[3] for row in es5.rows].count("recipient differs from a seat only in case or spacing") == 3, es5.rows
+print("12. recipients: a near miss is refused with the seat's own name; a name no seat holds is returned")
+
+# ---- 13. a message's supersedes edge
+es5.held.add((P + "Wren", "messages/a1.md"))
+es5.held.add((P + "Tilth", "messages/t1.md"))
+A2 = ("messages/a2.md", "a2")
+assert r5.check_message_supersedes("Wren", ["messages/a1"], *A2) == ["messages/a1.md"]
+assert r5.check_message_supersedes("Wren", None, *A2) == [] and r5.check_message_supersedes("Wren", [], *A2) == []
+for bad in (["messages/t1.md"], ["messages/never.md"], ["practice/x.md"], ["messages/a2.md"],
+            ["messages/a1.md", "messages/t1.md"]):
+    assert "not an earlier message you sent" in refused(r5.check_message_supersedes, "Wren", bad, *A2), bad
+print("13. supersedes: only the sender's own earlier message; anything else is refused")
+
+print("\nOK -- thirteen rules, each checked alone.")

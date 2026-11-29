@@ -835,10 +835,12 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                          coordinates: list[str] | None = None,
                          supersedes: list[str] | None = None, thread: str = "") -> dict:
                 """Sends a message to one or more seats: an entry under `messages/` on the sender's
-                perspective, indexed into each recipient's inbox. `coordinates` lists entry paths the message
-                points to. `supersedes` retires the sender's own earlier message. `thread` chains it to
-                declared work. Reconcile first — refused otherwise. Refused before the seat's ::1 state
-                update. Class: origin."""
+                perspective, indexed into each recipient's inbox. A recipient is an exact seat name: a
+                name that differs from a seat's only in case is refused; a name no seat holds is sent and
+                returned in `no_seat`. `coordinates` lists entry paths the message points to.
+                `supersedes` retires the sender's own earlier message; any other path is refused.
+                `thread` chains it to declared work. Reconcile first — refused otherwise. Refused before
+                the seat's ::1 state update. Class: origin."""
                 who = principal.name   # the desk resolved WHO (the seat/sender twin included)
                 ref = persp_ref(who)
                 path = f"messages/{op_id}.md"
@@ -848,14 +850,16 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 stamp = principal.stamp
                 if thread:
                     _check_thread(thread)
+                no_seat = rules.check_recipients(who, recipients, path, op_id)
+                retired = rules.check_message_supersedes(who, supersedes, path, op_id)
                 envelope = {"type": "msg", "subject": subject, "status": "active",
                             "recipients": recipients, "coordinates": coordinates or []}
                 if stamp:
                     envelope.update(stamp)
                 if thread:
                     envelope["thread"] = thread
-                if supersedes:
-                    envelope["supersedes"] = [p if p.endswith(".md") else p + ".md" for p in supersedes]
+                if retired:
+                    envelope["supersedes"] = retired
 
                 def build(btip):
                     _pin(envelope, who, btip)
@@ -868,7 +872,14 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                     raise
                 _log(who, "message_send", target_ref=ref, target_path=path, op_id=op_id,
                      result_oid=r.oid, detail={"recipients": recipients})
-                return {"path": path, "from": who, "recipients": recipients, "oid": r.oid}
+                out = {"path": path, "from": who, "recipients": recipients, "oid": r.oid}
+                if no_seat:
+                    # sent, and said: the message waits in an inbox that no seat reads yet
+                    out["no_seat"] = no_seat
+                    out["note"] = (f"no seat here is named {', '.join(repr(n) for n in no_seat)}. The message "
+                                   f"is sent and waits in that inbox until a seat arrives under exactly that "
+                                   f"name. If you meant a seat that is here, seat_list returns the names.")
+                return out
 
             @op("replica")
             def message_inbox(seat: str, unread_only: bool = True) -> dict:

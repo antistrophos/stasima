@@ -19,6 +19,23 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### A message's header is checked at the send
+
+Two conventions the server accepted in silence are now rules.
+
+- **A recipient is an exact seat name.** A name that differs from a seat's only in case or by
+  spaces around it is refused, and the refusal gives the name as the seat holds it: "recipient
+  'tilth' is not a seat here, and 'Tilth' is ... send to 'Tilth'." Before, the message was sent to
+  an inbox nobody reads.
+- **A name no seat holds is sent, and said.** A message may wait for a seat that has not arrived,
+  so it is not refused; the answer carries `no_seat` with those names and a `note`. The
+  practitioner's inbox is a known name. An empty list of recipients is refused.
+- **`supersedes` retires only the sender's own earlier message.** A path that is another sender's
+  message, no message at all, or the message itself is refused. Before, it was accepted and then
+  ignored at every read, so the sender never learned the edge did nothing.
+- A refusal writes nothing and is audited. New `message_checks_test.py`; `rules_test.py` checks
+  both rules alone.
+
 ### Inside the server: storage separated from the rules (no behaviour changes)
 
 The back end was one function that held the rules and the storage steps together. This begins

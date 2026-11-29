@@ -330,16 +330,25 @@ async def main():
 
         # FEATURE C security (review finding 1): a DIFFERENT sender cannot tombstone m-1 (recto's, not
         # research-2's) — the supersedes edge is honored only when superseding + superseded share an author
-        await client.call_tool("message_send", {"seat": "recto", "recipients": ["research-7"],
+        spoof = await client.call_tool("message_send", {"seat": "recto", "recipients": ["research-7"],
             "subject": "spoof attempt — supersedes another sender's live message", "body": "should not tombstone m-1",
             "op_id": "m-3", "supersedes": ["messages/m-1"]})
+        # the edge is refused at the send (it was accepted and then ignored at every read): the sender
+        # learns that it retired nothing, and no message m-3 exists
+        assert spoof.is_error and "not an earlier message you sent" in spoof.content[0].text, spoof
         inbox7c = payload(await client.call_tool("message_inbox",
             {"seat": "research-7", "unread_only": False}))["messages"]
         # m-1 is research-2's and was legitimately retired by research-2's m-2 — the recto edge must NOT
         # be what tombstones it; and if research-2 had NOT superseded it, recto could not either
         m1 = {m["path"]: m for m in inbox7c}["messages/m-1.md"]
-        assert m1["superseded_by"] == "messages/m-2.md", "same-author edge stands; cross-author m-3 ignored"
+        assert m1["superseded_by"] == "messages/m-2.md", "same-author edge stands; cross-author m-3 refused"
         assert "messages/m-3.md" not in [m["superseded_by"] for m in inbox7c], "no cross-author tombstone"
+        assert "messages/m-3.md" not in [m["path"] for m in inbox7c], "the refused message was not sent"
+        # the same message with no edge is an ordinary one, and is sent (it also gives recto the
+        # perspective the roster below lists it by)
+        sent = payload(await client.call_tool("message_send", {"seat": "recto", "recipients": ["research-7"],
+            "subject": "the same words, claiming to retire nothing", "body": "an ordinary message", "op_id": "m-3"}))
+        assert sent["path"] == "messages/m-3.md" and "no_seat" not in sent, sent
         await client.call_tool("message_mark_read", {"seat": "research-7", "message_path": "messages/m-3.md"})
         print("feature C security: cross-sender supersedes rejected")
 
