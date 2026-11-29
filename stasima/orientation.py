@@ -11,7 +11,7 @@ practitioner can see exactly what's left to write.
 This is the suite-vs-practice split made literal: the machinery is the suite's voice; the slots are
 the practice's, carried as corpus rather than code.
 """
-from .entries import parse_entry
+from . import entry_store
 
 MACHINERY = """\
 # Stasima — how this works
@@ -54,7 +54,7 @@ def _section_body(store, canon_ref, path, _hops=10):
     # never lawfully changed (bodies are immutable; the exact-path read never saw a successor).
     try:
         for _ in range(_hops):
-            env, body = parse_entry(store.read_blob(canon_ref, path).decode("utf-8", "replace"))
+            env, body = entry_store.read(store, canon_ref, path)
             succ = env.get("superseded_by") or []
             if env.get("status") == "superseded" and succ:
                 nxt = succ[0] if succ[0].endswith(".md") else succ[0] + ".md"

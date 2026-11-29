@@ -34,7 +34,7 @@ import sys
 import time
 
 from .config import Config
-from .entries import compose_entry, parse_entry
+from . import entry_store
 from .provenance import last_address
 from .cap_server import components_from_config
 from .canon import (reindex_from_git, land_and_record, canon_seq, seq_display, LOG_DIR,
@@ -136,7 +136,7 @@ def run(args) -> dict:
                 if not text.lstrip().startswith("---"):    # plain markdown -> wrap with a sensible envelope
                     title = _first_heading(text) or os.path.splitext(fn)[0].replace("-", " ").title()
                     etype = "ori" if rel.startswith("technical/orientation/") else "kno"
-                    text = compose_entry({"type": etype, "title": title, "status": "active"}, text)
+                    text = entry_store.compose({"type": etype, "title": title, "status": "active"}, text)
                 changes[rel] = text.encode()
         if not changes:
             raise SystemExit(f"no .md files found under {args.seed_dir!r}")
@@ -252,7 +252,7 @@ def run(args) -> dict:
         copies = {}   # path -> where a copied entry came from (its provenance), shown at the gate
         for p in s.added + s.modified:
             try:
-                env, _ = parse_entry(store.read_blob(PROP + args.proposal_id, p).decode("utf-8", "replace"))
+                env, _ = entry_store.read(store, PROP + args.proposal_id, p)
             except Exception:
                 continue
             prov = env.get("provenance")

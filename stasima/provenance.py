@@ -34,7 +34,7 @@ from __future__ import annotations
 import re
 
 from .authz import Denied
-from .entries import parse_entry
+from . import entry_store
 from .local_capstore import CapStoreError, LocalCapStore, PathNotFound, PERSP_PREFIX
 
 # The kinds of entry the server writes as the record of an act. They stay where the act happened.
@@ -170,7 +170,7 @@ class CopySources:
     @staticmethod
     def _envelope(store: LocalCapStore, commit: str, path: str):
         try:
-            return parse_entry(_decode(store.read_blob_at(commit, path), strict=False))[0]
+            return entry_store.parse_text(_decode(store.read_blob_at(commit, path), strict=False))[0]
         except PathNotFound:
             return None
 
@@ -263,7 +263,7 @@ class CopySources:
             except UnicodeDecodeError:
                 raise Denied(f"{where}:{path} is not valid UTF-8 at the source, so a copy would change its "
                              f"text. Nothing was written.")
-            env, _ = parse_entry(text)
+            env, _ = entry_store.parse_text(text)
             if not env:
                 raise Denied(f"{where}:{path} has no envelope the server can read (the file does not open "
                              f"with front matter). copy_from carries entries.")
