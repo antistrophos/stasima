@@ -77,9 +77,25 @@ async def main():
 
         stage_props = tools["proposal_stage"].input_schema.get("properties", {})
         land_props = tools["proposal_land"].input_schema.get("properties", {})
-        assert "seat" not in stage_props and "sender" not in stage_props, stage_props
+        # The land carries no identity at all: its code is the practitioner's and nothing else rides it.
         assert "seat" not in land_props and "sender" not in land_props, land_props
-        print("7. relay verbs carry NO identity param — outside the guard by shape")
+        # The stage MAY name the seat that relays it (the practitioner's ruling, 2026-11-29), so that
+        # the unstage has an owner. The name is OPTIONAL — a client on the earlier skill gives none —
+        # and when it is given it is under the guard: on a bound process it must be the bound seat.
+        assert "sender" not in stage_props and stage_props["seat"].get("default") == "", stage_props
+        assert "seat" not in tools["proposal_stage"].input_schema.get("required", []), "the claim is optional"
+        other = await client.call_tool("proposal_stage", {"proposal_id": "p-x", "code": "000000", "seat": "Recto"})
+        assert other.is_error and "pinned to 'Verso'" in err_text(other) and "does not relay as 'Recto'" in err_text(other), \
+            err_text(other)
+        assert "code was not used" in err_text(other), err_text(other)
+        refused = [e for e in audit.events(op="proposal_stage") if e["outcome"] == "denied"]
+        assert refused and refused[-1]["actor"] == "Recto" and refused[-1]["detail"]["bound"] == "Verso", refused
+        for claim in ({"seat": "Verso"}, {}):
+            # the bound seat, or no name, passes the guard: the call then reaches the airlock (a dummy
+            # here, so it fails there, and not on the binding)
+            through = await client.call_tool("proposal_stage", {"proposal_id": "p-x", "code": "000000", **claim})
+            assert through.is_error and "pinned to" not in err_text(through), err_text(through)
+        print("7. the land carries NO identity param; the stage's seat is optional and, when given, under the guard")
 
         w = payload(await client.call_tool("seat_whoami", {"seat": "Recto"}))
 
