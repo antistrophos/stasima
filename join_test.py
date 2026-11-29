@@ -34,6 +34,7 @@ audit = SqliteAuditLog(os.path.join(work, "audit.sqlite"))
 
 
 def server(**kw):
+    kw.setdefault("reconcile_gate", False)   # reconcile before authoring has its own test
     return build_server(store, index, StubEmbedder(64), audit, binding_mode="off", **kw)
 e = lambda t, b: compose_entry({"type": t, "title": "x", "status": "active"}, b).encode()
 store.bootstrap_canon({"practice/seed.md": e("kno", "seed"), "meta/log/1.md": e("log", "::1")}, "bootstrap")

@@ -101,7 +101,7 @@ then. A first pull is marked `first_pull`. Class: origin.
 
 Self-reports what this seat updated after reading the canon diff, as a state entry on its
 perspective paired to the canon tip. Allowed only after `canon_diff` — refused otherwise.
-Required before `proposal_append_entry` and before writing durable entries. Class: origin.
+Required before any write, message, vantage, or proposal; never before a read. Class: origin.
 
 **Parameters**
 - `seat` (string, required)
@@ -119,7 +119,8 @@ under `state/` the server sets `type` to `state`.
 `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
 entry from another canon: send `body=''`; the server reads the body and writes `provenance`.
 With it, an empty `domain` and `slug` keep the source's path; give both to rename the copy.
-A seat's first write is its ::1 state update; other writes are refused until then. Class: origin.
+Reconcile first — refused otherwise. A seat's first write is its ::1 state update; other
+writes are refused until then. Class: origin.
 
 **Parameters**
 - `seat` (string, required)
@@ -202,7 +203,8 @@ of your own: a vantage on another seat's entry is refused. To take a position on
 seat's entry, write your own entry about it and put the vantage on that.
 `kind='confirmed'` is your context when you wrote the entry; `kind='reconstructed'` is your
 later reading of your own older entry. Vantages surface only through `vantage_list` and
-`entry_read(with_vantages=true)`. Refused before the seat's ::1 state update. Class: origin.
+`entry_read(with_vantages=true)`. Reconcile first — refused otherwise. Refused before the
+seat's ::1 state update. Class: origin.
 
 **Parameters**
 - `seat` (string, required)
@@ -235,7 +237,8 @@ entry's vantages. `detail='full'` adds each vantage's `body`. After context loss
 Sends a message to one or more seats: an entry under `messages/` on the sender's
 perspective, indexed into each recipient's inbox. `coordinates` lists entry paths the message
 points to. `supersedes` retires the sender's own earlier message. `thread` chains it to
-declared work. Refused before the seat's ::1 state update. Class: origin.
+declared work. Reconcile first — refused otherwise. Refused before the seat's ::1 state
+update. Class: origin.
 
 **Parameters**
 - `seat` (string, required)

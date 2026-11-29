@@ -21,12 +21,14 @@ _THREAD_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-")
 
 
 class Rules:
-    def __init__(self, es: entry_store.EntryStore, *, authz=None, airlock=None, join_gate: bool = True):
+    def __init__(self, es: entry_store.EntryStore, *, authz=None, airlock=None, join_gate: bool = True,
+                 reconcile_gate: bool = True):
         self.es = es
         self.store = es.store
         self.authz = authz
         self.airlock = airlock
         self.join_gate_on = join_gate
+        self.reconcile_gate_on = reconcile_gate
         self._joined_cache = set()   # seats known to have joined — a join is never undone
 
     # ---------------------------------------------------------------- who may do what
@@ -109,18 +111,25 @@ class Rules:
                      f"and {op} opens after it. Write it: {JOIN_CALL.format(seat=seat)}. Reads, "
                      f"canon_diff, and canon_reconcile are open now.")
 
-    # ---------------------------------------------------------------- reconcile before reaching into canon
-    def require_reconciled(self, actor):
-        # reaching into shared space (propose) requires you've reconciled with CURRENT canon first
+    # ---------------------------------------------------------------- reconcile before authoring
+    def require_reconciled(self, actor, op="proposal_append_entry"):
+        """Before a seat authors anything, it must have reconciled with canon's CURRENT tip: a
+        write, a message, a vantage, a proposal (the practitioner's ruling, 2026-11-28). A read is
+        never refused for it, and neither are canon_diff and canon_reconcile themselves. One
+        reconcile covers every act until canon lands again. A proposal has always required it;
+        `reconcile_gate` switches the requirement off for the other writes, for a scratch server."""
+        if op != "proposal_append_entry" and not self.reconcile_gate_on:
+            return
         if self.es.audit is None:
             return
         tip = self.store.resolve_ref(self.store.canon_ref)
         if tip is None:
             return
         if not self.es.exists(PERSP + actor, f"state/reconciled-{tip[:12]}.md"):
-            self.es.log(actor, "proposal_append_entry", target_ref=self.store.canon_ref, outcome="denied",
+            self.es.log(actor, op, target_ref=self.store.canon_ref, outcome="denied",
                         detail={"reason": "not reconciled with current canon", "canon_tip": tip})
-            raise Denied(f"reconcile with current canon {tip[:12]} first (canon_diff, then canon_reconcile)")
+            raise Denied(f"reconcile with current canon {tip[:12]} first (canon_diff, then canon_reconcile); "
+                         f"{op} is refused until then. Reads are open.")
 
     # ---------------------------------------------------------------- a body never changes
     def check_immutable(self, actor, tip, path, new_body):

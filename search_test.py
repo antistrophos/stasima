@@ -410,7 +410,7 @@ async def wire():
     w, gd = fresh_repo("stasima-search-wire-")
     store = LocalCapStore(gd, approvers={"practitioner"})
     server = build_server(store, SqliteMapIndex(":memory:"), StubEmbedder(64), SqliteAuditLog(":memory:"),
-                          binding_mode="off", join_gate=False)
+                          binding_mode="off", join_gate=False, reconcile_gate=False)
     async with connect(server) as c:
         tool = {t.name: t for t in (await c.list_tools()).tools}["entry_search"]
         props, required = tool.input_schema["properties"], tool.input_schema.get("required", [])
