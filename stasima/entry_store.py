@@ -50,3 +50,22 @@ def compose(envelope: dict, body: str) -> str:
 def files(path: str, envelope: dict, body: str) -> dict:
     """The files that hold one entry, for a commit: {path in the tree: content}. One file today."""
     return {path: compose_entry(envelope, body)}
+
+
+def source_text(raw: bytes, *, strict: bool) -> str:
+    """A source file as text. A byte-order mark is not part of the entry: with it the first line is
+    not `---`, the envelope reads as empty, and every rule that rests on the envelope is skipped."""
+    text = raw.decode("utf-8") if strict else raw.decode("utf-8", "replace")
+    return text[1:] if text.startswith("﻿") else text
+
+
+def exact_body(text: str) -> str:
+    """The body as the file holds it, without the frame `compose_entry` adds (the blank line after the
+    envelope, the trailing whitespace). `parse_entry` strips more: the first line's indentation,
+    which is content — an indented first line is a code block."""
+    lines = text.split("\n")
+    if lines and lines[0].strip() == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+        if end is not None:
+            text = "\n".join(lines[end + 1:])
+    return text.lstrip("\r\n").rstrip()
