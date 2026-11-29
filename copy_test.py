@@ -149,13 +149,13 @@ third_work, third_gd, third, third_index, third_audit = deployment("cap-copy-thi
 
 
 def new_server():
-    return build_server(new, new_index, StubEmbedder(64), new_audit, binding_mode="off", join_gate=False,
+    return build_server(new, new_index, StubEmbedder(64), new_audit, binding_mode="off", join_gate=False, reconcile_gate=False,
                         seq_origin=0, deployment_name="New",
                         copy_sources={"Old": old_gd, "Gone": os.path.join(new_work, "no-such.git")})
 
 
 def third_server():
-    return build_server(third, third_index, StubEmbedder(64), third_audit, binding_mode="off", join_gate=False,
+    return build_server(third, third_index, StubEmbedder(64), third_audit, binding_mode="off", join_gate=False, reconcile_gate=False,
                         seq_origin=0, deployment_name="Third", copy_sources={"New": new_gd})
 
 

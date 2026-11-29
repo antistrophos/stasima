@@ -110,6 +110,10 @@ class Config:
     # write is refused with the join call in the refusal until then (reads and the reconcile stay
     # open). Seats with entries from before the gate are never gated. Off only for a scratch server.
     join_gate: bool = True
+    # reconcile before authoring: a write, a message or a vantage is refused until the seat has
+    # reconciled with canon's current tip, as a proposal always was (reads are never refused for
+    # it). Off only for a scratch server.
+    reconcile_gate: bool = True
     # Relevance floor for entry_search: hits below it are withheld (a count reports them). None = the
     # embedder's own calibrated default (stub: 0.0 = off — its scores don't separate true from junk).
     # Set only after measuring where YOUR model's true/junk scores separate on YOUR corpus.

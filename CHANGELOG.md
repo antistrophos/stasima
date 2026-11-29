@@ -1,5 +1,24 @@
 ## Unreleased
 
+### Reconcile before any authoring
+
+- **A write, a message and a vantage now require a reconcile, as a proposal always did.** A seat
+  that has not reconciled with canon's current tip is refused, and the refusal names the two
+  calls and the call refused: "reconcile with current canon <tip> first (canon_diff, then
+  canon_reconcile); entry_write is refused until then. Reads are open." The ruling (the
+  practitioner, 2026-11-28): reconcile is required to a canon before anything is authored to it,
+  and a read never requires it. Until now this was the suite's first rule and the server enforced
+  it for a proposal only.
+- **One reconcile covers every act until canon lands again.** After a land, each seat is refused
+  at its next write until it reconciles with the new tip. Expect that once per seat per land.
+- **The order for a new seat is the taught one:** reconcile, then the join, then everything. The
+  reconcile refusal comes before the join refusal. `canon_diff` and `canon_reconcile` are never
+  refused for it; `proposal_retract_path` and `proposal_close` author nothing and are unchanged.
+- **Each refusal is audited under its own call**, with the reason and canon's tip.
+- **`reconcile_gate`** (config, default true) switches the requirement off for a write, a message
+  and a vantage, for a scratch server. It never frees a proposal.
+- New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
+
 ### Inside the server: storage separated from the rules (no behaviour changes)
 
 The back end was one function that held the rules and the storage steps together. This begins

@@ -50,7 +50,7 @@ def boot(extra_toml="", extra_env=None, expect_up=True):
     cfgpath = os.path.join(work, "stasima.toml")
     with open(cfgpath, "w", encoding="utf-8") as f:
         # join_gate off: this test exercises the transport; the join gate has its own test (join_test.py)
-        f.write(f'git_dir = "{gd.replace(os.sep, "/")}"\ntransport = "http"\nhttp_port = {port}\njoin_gate = false\n{extra_toml}')
+        f.write(f'git_dir = "{gd.replace(os.sep, "/")}"\ntransport = "http"\nhttp_port = {port}\njoin_gate = false\nreconcile_gate = false\n{extra_toml}')
     env = dict(os.environ, STASIMA_CONFIG=cfgpath, **(extra_env or {}))
     errpath = os.path.join(work, "stderr.txt")
     err = open(errpath, "w", encoding="utf-8")

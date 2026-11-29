@@ -85,7 +85,7 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
                  bound_instance: str = None, binding_mode: str = None,
                  port_token: str = None,
                  oauth_provider=None, public_url: str = None,
-                 pull_logs_in_full: int = 8, join_gate: bool = True,
+                 pull_logs_in_full: int = 8, join_gate: bool = True, reconcile_gate: bool = True,
                  copy_sources: dict | None = None) -> MCPServer:
     _auth_kwargs = {}
     if oauth_provider is not None and public_url:
@@ -292,6 +292,7 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
                      orientation_text=orientation_text, orientation_base=orientation_base,
                      seq_origin=seq_origin, deployment_name=deployment_name,
                      pull_logs_in_full=pull_logs_in_full, join_gate=join_gate,
+                     reconcile_gate=reconcile_gate,
                      copy_sources=copy_sources)
 
     ARRIVAL = {"seat_announce"}   # writes that take a principal but run before any binding exists
@@ -463,6 +464,7 @@ def server_from_config(cfg) -> MCPServer:
                         deployment_name=cfg.deployment_name,
                         pull_logs_in_full=int(getattr(cfg, "pull_logs_in_full", 8)),
                         join_gate=bool(getattr(cfg, "join_gate", True)),
+                        reconcile_gate=bool(getattr(cfg, "reconcile_gate", True)),
                         copy_sources=cfg.resolved_copy_sources(),
                         # binding rides ENV, not the shared config file: the config is one file for
                         # every seat's definition; the env is what distinguishes definitions

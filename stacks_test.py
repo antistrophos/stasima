@@ -25,6 +25,7 @@ from stasima.stacks import build_stacks as _build_stacks_gated, Principal, Op
 
 def build_stacks(*a, **k):   # this test exercises other machinery; the join gate has its own test (join_test.py)
     k.setdefault("join_gate", False)
+    k.setdefault("reconcile_gate", False)   # reconcile before authoring has its own test (reconcile_gate_test.py)
     return _build_stacks_gated(*a, **k)
 
 

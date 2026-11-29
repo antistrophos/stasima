@@ -120,7 +120,7 @@ class Stacks:
 def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, authz=None, airlock=None, *,
                  orientation_text: str = None, orientation_base: str = "technical/orientation",
                  seq_origin: int = CHAT_ERA_FREEZE, deployment_name: str = "",
-                 pull_logs_in_full: int = 8, join_gate: bool = True,
+                 pull_logs_in_full: int = 8, join_gate: bool = True, reconcile_gate: bool = True,
                  copy_sources: dict | None = None) -> Stacks:
     """Assemble the back end over its components. The body below is the operational law of the
     practice — every helper and every op, registered by name as it is defined."""
@@ -152,7 +152,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
 
     # The rules: what a call must pass before storage is asked for anything (`rules.py`). Bound here
     # under the names this module has always called them by.
-    rules = Rules(es, authz=authz, airlock=airlock, join_gate=join_gate)
+    rules = Rules(es, authz=authz, airlock=airlock, join_gate=join_gate, reconcile_gate=reconcile_gate)
     _authz, _check_thread, _name_collision = rules.authz_check, rules.check_thread, rules.name_collision
     _joined, _join_gate, _require_reconciled = rules.joined, rules.join_gate, rules.require_reconciled
     _check_immutable, _check_not_staged = rules.check_immutable, rules.check_not_staged
@@ -356,7 +356,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
         entry from another canon: send `body=''`; the server reads the body and writes `provenance`.
         With it, an empty `domain` and `slug` keep the source's path; give both to rename the copy.
-        A seat's first write is its ::1 state update; other writes are refused until then. Class: origin."""
+        Reconcile first — refused otherwise. A seat's first write is its ::1 state update; other
+        writes are refused until then. Class: origin."""
         seat = principal.name   # the desk resolved WHO; the record carries the name
         ref = persp_ref(seat)
         if copy_from:
@@ -365,6 +366,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         _authz(seat, "entry_write", ref, path)
         _binding_stamp = principal.stamp
         tick = rules.check_tick(tick, domain)
+        _require_reconciled(seat, "entry_write")      # reconcile, then the join: the taught order
         _join_gate(seat, "entry_write", domain=domain, tick=tick)
         if thread:
             _check_thread(thread)
@@ -835,11 +837,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 """Sends a message to one or more seats: an entry under `messages/` on the sender's
                 perspective, indexed into each recipient's inbox. `coordinates` lists entry paths the message
                 points to. `supersedes` retires the sender's own earlier message. `thread` chains it to
-                declared work. Refused before the seat's ::1 state update. Class: origin."""
+                declared work. Reconcile first — refused otherwise. Refused before the seat's ::1 state
+                update. Class: origin."""
                 who = principal.name   # the desk resolved WHO (the seat/sender twin included)
                 ref = persp_ref(who)
                 path = f"messages/{op_id}.md"
                 _authz(who, "message_send", ref, path)
+                _require_reconciled(who, "message_send")
                 _join_gate(who, "message_send")
                 stamp = principal.stamp
                 if thread:
@@ -927,7 +931,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 seat's entry, write your own entry about it and put the vantage on that.
                 `kind='confirmed'` is your context when you wrote the entry; `kind='reconstructed'` is your
                 later reading of your own older entry. Vantages surface only through `vantage_list` and
-                `entry_read(with_vantages=true)`. Refused before the seat's ::1 state update. Class: origin."""
+                `entry_read(with_vantages=true)`. Reconcile first — refused otherwise. Refused before the
+                seat's ::1 state update. Class: origin."""
                 seat = principal.name   # the desk resolved WHO; the record carries the name
                 if kind not in ("confirmed", "reconstructed"):
                     raise Denied("kind must be 'confirmed' or 'reconstructed'")
@@ -936,6 +941,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 ref = persp_ref(seat)
                 path = f"vantages/{op_id}.md"
                 _authz(seat, "vantage_write", ref, path)
+                _require_reconciled(seat, "vantage_write")
                 _join_gate(seat, "vantage_write")
                 _binding_stamp = principal.stamp
                 rules.check_vantage_entry(seat, entry, path, op_id, kind)
@@ -1063,7 +1069,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         def canon_reconcile(principal, body: str) -> dict:
             """Self-reports what this seat updated after reading the canon diff, as a state entry on its
             perspective paired to the canon tip. Allowed only after `canon_diff` — refused otherwise.
-            Required before `proposal_append_entry` and before writing durable entries. Class: origin."""
+            Required before any write, message, vantage, or proposal; never before a read. Class: origin."""
             seat = principal.name   # the desk resolved WHO; the record carries the name
             _binding_stamp = principal.stamp
             tip = store.resolve_ref(store.canon_ref)

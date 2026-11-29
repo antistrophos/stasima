@@ -80,6 +80,12 @@ http_port  = 8787
 # Seats with entries from before the gate are never gated. Set false only for a scratch server.
 # join_gate = true
 
+# Reconcile before authoring. A write, a message or a vantage is refused until the seat has
+# reconciled with canon's current tip (canon_diff, then canon_reconcile), as a proposal always was.
+# One reconcile covers every act until canon lands again. Reads are never refused for it.
+# Set false only for a scratch server.
+# reconcile_gate = true
+
 # Per-git-op timeout (s). A local git op is sub-second; a hang means contention, and this bounds it
 # so it fails LOUD instead of hanging forever. 0 = auto: 2s stdio / 20s http. Raise for a huge corpus.
 # The FIRST git op of each server process gets a one-time grace window (cold start: Windows scanning

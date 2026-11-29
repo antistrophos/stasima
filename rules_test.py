@@ -138,12 +138,17 @@ print("6. join: only a state/ entry with tick 1 passes before it; after it every
 # ---- 7. reconcile before reaching into canon
 es2 = _Store(git)
 r2 = Rules(es2)
-assert "reconcile with current canon cccccccccccc first" in refused(r2.require_reconciled, "Wren")
+said = refused(r2.require_reconciled, "Wren", "entry_write")
+assert "reconcile with current canon cccccccccccc first" in said and "entry_write is refused until then" in said, said
+assert es2.rows[-1][:3] == ("Wren", "entry_write", "denied"), es2.rows[-1]      # the row names the op refused
 assert es2.rows[-1][3] == "not reconciled with current canon"
 es2.held.add((P + "Wren", "state/reconciled-cccccccccccc.md"))
 assert refused(r2.require_reconciled, "Wren") is None
 assert refused(Rules(_Store(git, audit=None)).require_reconciled, "Wren") is None      # no audit log, no cursor to ask
-print("7. reconcile: refused until the seat holds a report for canon's tip")
+off = Rules(_Store(git), reconcile_gate=False)
+assert refused(off.require_reconciled, "Nova", "entry_write") is None                # the switch frees a write ...
+assert "reconcile with current canon" in refused(off.require_reconciled, "Nova")      # ... never a proposal
+print("7. reconcile: refused until the seat holds a report for canon's tip; the switch never frees a proposal")
 
 # ---- 8. a body never changes
 es3 = _Store(git)

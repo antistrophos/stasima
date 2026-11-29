@@ -22,6 +22,7 @@ from stasima.cap_server import build_server as _build_server_gated, compose_entr
 
 def build_server(*a, **k):   # this test exercises other machinery; the join gate has its own test (join_test.py)
     k.setdefault("join_gate", False)
+    k.setdefault("reconcile_gate", False)   # reconcile before authoring has its own test (reconcile_gate_test.py)
     return _build_server_gated(*a, **k)
 
 from mcp.client import Client as connect   # v2: the in-process client — one Client, one connection
