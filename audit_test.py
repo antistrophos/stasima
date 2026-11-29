@@ -127,5 +127,26 @@ assert all(p.returncode == 0 for p in procs), [e.strip().splitlines()[-1] for e 
 shared_file = SqliteAuditLog(dbf)
 assert shared_file.count() == 901 and shared_file.verify() == (True, None), (shared_file.count(), shared_file.verify())
 
+# ============================================================ 6. an append waits for a held lock
+# The race above depends on the machine's speed: it failed on one CI runner and passed on the next.
+# This is the same rule with no race in it. Another process holds the write lock for longer than
+# the former limit of 5 s; an append made meanwhile must wait and then succeed, never fail with
+# "database is locked". An append follows its write into git, so a failed append is a write that
+# git holds and no row records.
+print("\n== an append waits while another process holds the write lock ==")
+HOLD_S = 6.5
+holder = ("import sqlite3, sys, time; c = sqlite3.connect(sys.argv[1]); c.execute('BEGIN IMMEDIATE'); "
+          "print('held', flush=True); time.sleep(float(sys.argv[2])); c.rollback()")
+hp = sp.Popen([sys.executable, "-c", holder, dbf, str(HOLD_S)], stdout=sp.PIPE, stderr=sp.PIPE)
+assert hp.stdout.readline().strip() == b"held", hp.stderr.read()
+import time as _time
+t0 = _time.perf_counter()
+ev = shared_file.append("service", "entry_write", op_id="after-the-hold")
+waited = _time.perf_counter() - t0
+assert hp.wait(timeout=30) == 0, hp.stderr.read()
+print(f"  the append waited {waited:.1f}s and was written at seq {ev['seq']}")
+assert ev["seq"] == 902 and waited > 5.0, (ev["seq"], waited)
+assert shared_file.count() == 902 and shared_file.verify() == (True, None)
+
 print("\nOK -- chain, read-state, reconcile, git-anchored tamper-evidence, readers at once, and writers "
       "in three processes all verified.")

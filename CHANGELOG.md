@@ -43,6 +43,13 @@ the land fixes, the word search, and copy with lineage. The numbers are left for
 - **`SETUP.md` pointed a client at the wrong skill.** It named Eurotas as current and then gave
   `skills/aous/` as the folder; it gives `skills/eurotas/` (Sounding's finding). The count of test
   files, which had gone stale, is removed.
+- **An audit append waits longer for another process's lock.** The service, the cockpit and the
+  admin command open one audit file. A writer waited 5 seconds for the lock and then failed with
+  "database is locked". The wait is not a queue, so writers that keep taking the lock can hold
+  one off: measured, a single append waited 1.9 s with three processes writing and 4.97 s with
+  eight, and a CI runner failed at three. An append follows its write into git, so a failed
+  append is a write git holds and no row records. The wait is now 30 seconds. A new test holds
+  the lock for 6.5 s from another process and requires the append to wait and succeed.
 
 ### Copy with lineage
 
