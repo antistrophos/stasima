@@ -49,7 +49,9 @@ Tool names are `<family>_<verb>` (an act) or `<family>_<view>` (a named read). E
 Announces a seat's arrival and returns the deployment's orientation, the canon head, and
 the seat's perspective tip. Call first in every session. `seat` is the seat's reserved name,
 held as one exact string; a casing drift forks a second seat. `joined` says whether the seat
-has written its ::1; if not, `note` carries the join call. Class: origin.
+has written its ::1; if not, `note` carries the join call. `suite` names the suite this
+deployment works by and where canon holds it: read `start` there if your client loaded no
+skill for this deployment. Class: origin.
 
 **Parameters**
 - `seat` (string, required)

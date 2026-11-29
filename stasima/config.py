@@ -130,6 +130,10 @@ class Config:
     # (state, arg, log, ori) and the ones a tool writes. A type one of its entries already carries is
     # also known. A seat that gives any other type is refused: a new type is added here.
     entry_types: list = field(default_factory=list)
+    # The suite this deployment works by: the name of its manifest under meta/suites/ in canon.
+    # seat_announce points an arriving seat at it, for a client that loaded no skill. Blank: the
+    # suite that entered canon last.
+    suite: str = ""
     # Relevance floor for entry_search: hits below it are withheld (a count reports them). None = the
     # embedder's own calibrated default (stub: 0.0 = off — its scores don't separate true from junk).
     # Set only after measuring where YOUR model's true/junk scores separate on YOUR corpus.

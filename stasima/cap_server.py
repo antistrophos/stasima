@@ -87,7 +87,7 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
                  port_token: str = None,
                  oauth_provider=None, public_url: str = None,
                  pull_logs_in_full: int = 8, join_gate: bool = True, reconcile_gate: bool = True,
-                 entry_types=(),
+                 entry_types=(), suite: str = "",
                  copy_sources: dict | None = None, guard=None) -> MCPServer:
     _auth_kwargs = {}
     if oauth_provider is not None and public_url:
@@ -313,7 +313,7 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
                      orientation_text=orientation_text, orientation_base=orientation_base,
                      seq_origin=seq_origin, deployment_name=deployment_name,
                      pull_logs_in_full=pull_logs_in_full, join_gate=join_gate,
-                     reconcile_gate=reconcile_gate, entry_types=entry_types,
+                     reconcile_gate=reconcile_gate, entry_types=entry_types, suite=suite,
                      copy_sources=copy_sources, guard=guard,
                      # the seat the guard counts is the one this process is BOUND to (pinned or
                      # learned); with binding off the server can check no caller, so it names none
@@ -507,6 +507,7 @@ def server_from_config(cfg) -> MCPServer:
                         join_gate=bool(getattr(cfg, "join_gate", True)),
                         reconcile_gate=bool(getattr(cfg, "reconcile_gate", True)),
                         entry_types=tuple(getattr(cfg, "entry_types", ()) or ()),
+                        suite=str(getattr(cfg, "suite", "") or ""),
                         copy_sources=cfg.resolved_copy_sources(),
                         guard=guard_from_config(cfg, store, audit, airlock),
                         # binding rides ENV, not the shared config file: the config is one file for
