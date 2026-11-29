@@ -1,0 +1,199 @@
+# SPDX-License-Identifier: Apache-2.0
+"""
+The entry store — an entry as the server reads it and writes it, over the git store.
+
+This is the one module that knows how an entry is held in git. Today an entry is one file: an
+envelope and a body, in the serialization `entries.py` defines. Every other module asks here for an
+entry and is given the pair (envelope, body); and it hands a pair here to get the files a commit
+should hold. So the stored form can change in this one place.
+
+The layer below is the git store (`local_capstore`): refs, blobs, commits. It knows nothing of
+entries. The layer above is the stacks: the rules, which should know nothing of files.
+`layering_test.py` holds the line: no other server module calls the serialization directly.
+"""
+from .entries import compose_entry, parse_entry
+from .local_capstore import Identity, PathNotFound, RefNotFound, StaleRef
+from .map_index import index_entry
+
+
+def parse_text(text: str):
+    """(envelope, body) of an entry already in hand as text."""
+    return parse_entry(text)
+
+
+def parse(raw: bytes):
+    """(envelope, body) of an entry's stored bytes. A byte that is not UTF-8 is read as a
+    replacement mark and never refused: one bad byte must not make an entry unreadable."""
+    return parse_entry(raw.decode("utf-8", "replace"))
+
+
+def read(store, ref: str, path: str):
+    """(envelope, body) of the entry at `path` on `ref`. A miss raises what the store raises
+    (PathNotFound, RefNotFound): the caller decides what a miss means."""
+    return parse(store.read_blob(ref, path))
+
+
+def read_at(store, commit: str, path: str):
+    """(envelope, body) of the entry at `path` in one commit."""
+    return parse(store.read_blob_at(commit, path))
+
+
+def read_text(store, ref: str, path: str) -> str:
+    """The entry at `path` on `ref` as one text, envelope and body: what `entry_read` returns to a
+    seat as `text`. Strict: a stored entry that is not UTF-8 is an error here, not a silent repair."""
+    return store.read_blob(ref, path).decode()
+
+
+def compose(envelope: dict, body: str) -> str:
+    """The stored form of one entry, as text."""
+    return compose_entry(envelope, body)
+
+
+def files(path: str, envelope: dict, body: str) -> dict:
+    """The files that hold one entry, for a commit: {path in the tree: content}. One file today."""
+    return {path: compose_entry(envelope, body)}
+
+
+def source_text(raw: bytes, *, strict: bool) -> str:
+    """A source file as text. A byte-order mark is not part of the entry: with it the first line is
+    not `---`, the envelope reads as empty, and every rule that rests on the envelope is skipped."""
+    text = raw.decode("utf-8") if strict else raw.decode("utf-8", "replace")
+    return text[1:] if text.startswith("﻿") else text
+
+
+def exact_body(text: str) -> str:
+    """The body as the file holds it, without the frame `compose_entry` adds (the blank line after the
+    envelope, the trailing whitespace). `parse_entry` strips more: the first line's indentation,
+    which is content — an indented first line is a code block."""
+    lines = text.split("\n")
+    if lines and lines[0].strip() == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+        if end is not None:
+            text = "\n".join(lines[end + 1:])
+    return text.lstrip("\r\n").rstrip()
+
+
+class EntryStore:
+    """The storage side of a write, and the reads that guard one: the git store, the map index and
+    the audit log behind one object. The stacks hold the rules and ask here for storage; nothing
+    here decides whether an act is allowed.
+
+    `session` returns the transport-session label of the call in progress, or None. It is the
+    stacks' to know (the desk sets it); the audit row carries it for forensics, never as identity."""
+
+    def __init__(self, store, index=None, embedder=None, audit=None, *, session=None):
+        self.store = store
+        self.index_db = index
+        self.embedder = embedder
+        self.audit = audit
+        self.has_map = index is not None and embedder is not None
+        self._session = session or (lambda: None)
+
+    # ---- reads that a guard keys to one commit ----
+    def blob_at(self, tip, path):
+        """The stored bytes at `path` in commit `tip`'s tree, or None — the tip-keyed read the
+        guards use."""
+        if tip is None:
+            return None
+        try:
+            return self.store.read_blob_at(tip, path)
+        except (PathNotFound, RefNotFound):
+            return None
+
+    def exists(self, ref, path) -> bool:
+        try:
+            self.store.read_blob(ref, path)
+            return True
+        except (PathNotFound, RefNotFound):
+            return False
+
+    # ---- the audit log ----
+    def log(self, actor, op, **kw):
+        if self.audit is not None:
+            tag = self._session()
+            if tag:
+                # session-labelled audit (the http transport): every row names the transport
+                # session it came from — forensics, not identity
+                d = dict(kw.get("detail") or {})
+                d.setdefault("session", tag)
+                kw["detail"] = d
+            self.audit.append(actor, op, **kw)
+
+    def canon_cursor(self, actor):
+        """The canon oid the seat last pulled — a server-tracked audit fact, not a self-claim.
+        Index-served tail lookup: one row, not the seat's whole canon_pull history (this runs on
+        every write via `pin`, and once per seat in seat_list)."""
+        if self.audit is None:
+            return None
+        ev = self.audit.latest(actor=actor, op="canon_pull")
+        return ev["result_oid"] if ev else None
+
+    def reconciled_cursor(self, actor):
+        """The canon oid the seat last RECONCILED with (its reconcile_report row) — the diff base:
+        what the seat has taken up, as opposed to what it has merely been shown."""
+        if self.audit is None:
+            return None
+        ev = self.audit.latest(actor=actor, op="reconcile_report")
+        return (ev.get("detail") or {}).get("canon_cursor") if ev else None
+
+    # ---- the map index ----
+    def index(self, ref, path, is_canon, author, oid, envelope, body):
+        if self.has_map:
+            index_entry(self.index_db, self.embedder, ref=ref, path=path, is_canon=is_canon,
+                        authoring_instance=author, content_oid=oid, envelope=envelope, body=body)
+
+    # ---- the commit ----
+    def pin(self, envelope, seat, tip):
+        """The mechanical two-clock pin, stamped on EVERY write: the author's canon cursor
+        (`canon_state`, server-sourced — the shared primitive VAP introduced) and the target ref's
+        commit position (`instance_depth`, parent-count+1 — monotonic per ref, survives a reindex
+        because it rides the envelope). Deliberately NOT the declared personal label: the clock
+        sweep proved the seq is a declared, social fact the server must never pretend to derive.
+        `tip` is the CAS attempt's expected_parent — pin and precondition share one oid, so a retry
+        re-pins. A parentless first commit is depth 1 (no fallback: a fresh perspective is BORN at 1;
+        a proposal branch is created from canon before its first commit, so its tip already exists).
+        Both faces of an atomic fold share one commit, hence one depth."""
+        envelope.setdefault("canon_state", self.canon_cursor(seat) or "")
+        envelope["instance_depth"] = (self.store.commit_count(tip) + 1) if tip else 1
+        return envelope
+
+    def commit(self, ref, path, build, author, op_id):
+        """One commit on `ref` under compare-and-swap, tried twice. `build(tip)` returns
+        {path: content-str}, composed FRESH per attempt so all per-tip work — the mechanical pins,
+        the immutability guard, the fold's reuse guard — is keyed to the very oid passed as
+        expected_parent. A StaleRef retry therefore re-runs guards and re-pins against the new tip;
+        nothing stamped or checked against a superseded tip can survive into the commit. A
+        multi-file build is the atomic-fold carrier: entry and vantage land together or not at all."""
+        for attempt in range(2):
+            tip = self.store.resolve_ref(ref)
+            changes = {p: c.encode() for p, c in build(tip).items()}
+            try:
+                return self.store.commit(ref, changes, f"KIP {path}",
+                                         Identity(author), expected_parent=tip, op_id=op_id)
+            except StaleRef:
+                if attempt == 1:
+                    raise
+
+    def write(self, ref, path, build, author, op_id, *, index=True):
+        """Commit entries, then index them: the one place a write reaches git and then the map, in
+        that order. `build(tip)` returns the entries to write as (path, envelope, body) triples,
+        composed fresh for each attempt, as `commit` requires. The files that hold them are made
+        here, so a caller never handles the stored form.
+
+        A replayed op wrote nothing, so nothing is indexed: its rows already exist. `index=False`
+        is for a ref the map does not hold (a proposal). The audit row is the caller's and is
+        written after this returns: git first, then the map, then the audit log."""
+        made = []
+
+        def as_files(tip):
+            made[:] = build(tip)
+            out = {}
+            for p, envelope, body in made:
+                out.update(files(p, envelope, body))
+            return out
+
+        r = self.commit(ref, path, as_files, author, op_id)
+        if index and not r.replayed:
+            for p, envelope, body in made:
+                self.index(ref, p, False, author, r.oid, envelope, body)
+        return r

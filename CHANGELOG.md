@@ -1,3 +1,24 @@
+## Unreleased
+
+### Inside the server: storage separated from the rules (no behaviour changes)
+
+The back end was one function that held the rules and the storage steps together. This begins
+to separate them, so that how an entry is stored can change in one place.
+
+- **One module knows how an entry is stored.** `stasima/entry_store.py` is the only server module
+  that calls the entry serialization. Every other module asks it for an entry and is given the
+  envelope and the body, or hands it entries and it makes the files.
+- **Storage is one object.** `EntryStore` holds the git store, the map index and the audit log.
+  The helpers that read at a commit, write the audit row, index a row, pin an envelope and commit
+  under compare-and-swap moved to it from the back end's one function.
+- **One place commits and indexes a write.** `EntryStore.write` commits entries and then indexes
+  them. The five handlers that write hand it entries as (path, envelope, body). The audit row is
+  still each handler's, written after the write returns: git, then the map, then the audit log.
+- **`layering_test.py` holds these lines.** It fails if another server module reads or makes the
+  stored form, or if the back end commits or indexes for itself.
+- One difference in order, with no effect a caller can see: a write that carries a vantage
+  indexed the vantage after its audit row; both entries are now indexed before it.
+
 ## 0.3.4 — 2026-11-28 (a vantage belongs to its author's own entry; the server fills in what the path decides; one form for a seq; with copy with lineage, the word search and the land fixes, none of which had a version)
 
 *0.3.1 to 0.3.3 were not used. Three changes went into the main branch after 0.3.0 with no release:

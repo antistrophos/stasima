@@ -34,7 +34,7 @@ from __future__ import annotations
 import re
 
 from .authz import Denied
-from .entries import parse_entry
+from . import entry_store
 from .local_capstore import CapStoreError, LocalCapStore, PathNotFound, PERSP_PREFIX
 
 # The kinds of entry the server writes as the record of an act. They stay where the act happened.
@@ -89,25 +89,6 @@ def last_address(items) -> str:
     """The full address of the last hop — where this entry itself was copied from — or ''."""
     hops = [r for r in read_provenance(items) if "commit" in r and r["path"]]
     return address(hops[-1]["source"], hops[-1]["seat"], hops[-1]["commit"], hops[-1]["path"]) if hops else ""
-
-
-def _decode(raw: bytes, *, strict: bool) -> str:
-    """A source file as text. A byte-order mark is not part of the entry: with it the first line is
-    not `---`, the envelope reads as empty, and every rule that rests on the envelope is skipped."""
-    text = raw.decode("utf-8") if strict else raw.decode("utf-8", "replace")
-    return text[1:] if text.startswith("﻿") else text
-
-
-def exact_body(text: str) -> str:
-    """The body as the file holds it, without the frame `compose_entry` adds (the blank line after the
-    envelope, the trailing whitespace). `parse_entry` strips more: the first line's indentation,
-    which is content — an indented first line is a code block."""
-    lines = text.split("\n")
-    if lines and lines[0].strip() == "---":
-        end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-        if end is not None:
-            text = "\n".join(lines[end + 1:])
-    return text.lstrip("\r\n").rstrip()
 
 
 def parse_copy_from(text: str):
@@ -170,7 +151,7 @@ class CopySources:
     @staticmethod
     def _envelope(store: LocalCapStore, commit: str, path: str):
         try:
-            return parse_entry(_decode(store.read_blob_at(commit, path), strict=False))[0]
+            return entry_store.parse_text(entry_store.source_text(store.read_blob_at(commit, path), strict=False))[0]
         except PathNotFound:
             return None
 
@@ -183,7 +164,7 @@ class CopySources:
         author, want = "", body.strip()
         for row in store.history(commit, path):          # newest first
             try:
-                held = exact_body(_decode(store.read_blob_at(row["oid"], path), strict=False)).strip()
+                held = entry_store.exact_body(entry_store.source_text(store.read_blob_at(row["oid"], path), strict=False)).strip()
             except CapStoreError:
                 break
             if held != want:
@@ -259,15 +240,15 @@ class CopySources:
                 raise Denied(f"{where} holds no entry at {path} (at {commit[:12]}). Give the path exactly as "
                              f"the source lists it.")
             try:
-                text = _decode(raw, strict=True)
+                text = entry_store.source_text(raw, strict=True)
             except UnicodeDecodeError:
                 raise Denied(f"{where}:{path} is not valid UTF-8 at the source, so a copy would change its "
                              f"text. Nothing was written.")
-            env, _ = parse_entry(text)
+            env, _ = entry_store.parse_text(text)
             if not env:
                 raise Denied(f"{where}:{path} has no envelope the server can read (the file does not open "
                              f"with front matter). copy_from carries entries.")
-            body = exact_body(text)
+            body = entry_store.exact_body(text)
             kind = SERVER_KINDS.get(env.get("type", ""))
             if kind:
                 raise Denied(f"{where}:{path} is {kind}: the server's record of an act, which stays where "

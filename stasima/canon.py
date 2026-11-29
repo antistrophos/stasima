@@ -10,7 +10,7 @@ protocol surface to get at lifecycle machinery.
 import sys
 import time
 
-from .entries import parse_entry
+from . import entry_store
 from .local_capstore import LocalCapStore, PERSP_PREFIX, PROP_PREFIX, Identity, RefNotFound, PathNotFound
 from .map_index import index_entry
 from .audit_log import anchor_audit_head
@@ -87,7 +87,7 @@ def reindex_from_git(store: LocalCapStore, index, embedder, *, clear: bool = Tru
             if not path.endswith(".md"):
                 continue
             try:
-                envelope, body = parse_entry(store.read_blob(ref, path).decode("utf-8", "replace"))
+                envelope, body = entry_store.read(store, ref, path)
                 author = _instance_from_ref(ref)
                 if author is None:                   # canon: the envelope's declared origin, else the
                     # path's introducer. The introducer heuristic answers "who PROPOSED" wearing the
@@ -190,7 +190,7 @@ def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:
             f"a proposal must contain exactly one log entry under {LOG_DIR} — found {len(logs)} "
             f"({logs or 'none'}); author it with proposal_append_entry(domain='meta/log', slug='<seq>', type='log', seq='<seq>')")
     path = logs[0]
-    env, _ = parse_entry(store.read_blob_at(prepared.candidate_oid, path).decode("utf-8", "replace"))
+    env, _ = entry_store.read_at(store, prepared.candidate_oid, path)
     seq = str(env.get("seq", "")).lower()
     try:
         n = int(seq, 16)
@@ -236,7 +236,7 @@ def index_land(store, index, embedder, landed_oid: str, failed: list | None = No
         if not path.endswith(".md"):
             continue
         try:
-            envelope, body = parse_entry(store.read_blob_at(landed_oid, path).decode("utf-8", "replace"))
+            envelope, body = entry_store.read_at(store, landed_oid, path)
             author = envelope.get("origin_author") or ""
             if not author and not envelope.get("provenance"):   # the introducer, as reindex derives it
                 hist = store.history(store.canon_ref, path)     # (a copy with no author on record has none)
