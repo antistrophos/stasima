@@ -72,14 +72,14 @@ print("2. two log entries rejected        OK")
 # 3. wrong seq (head is ::3B, entry claims ::3E) — error carries both values
 p = make_proposal("p-wrongseq", {"practice/c.md": entry({"type": "kno", "title": "C", "status": "active"}, "c"),
                                  "meta/log/3e.md": log_entry("3e", "premature")})
-assert rejected(p, "::3E", "::3B", "::3C"), "seq mismatch must reject with both values"
+assert rejected(p, "::3e", "::3b", "::3c"), "seq mismatch must reject with both values"
 print("3. wrong seq rejected w/ values    OK")
 
 # 4 + 6. first-ever land: seq 3c accepted; tag lands on the merge commit
 p = make_proposal("p-good", {"practice/d.md": entry({"type": "kno", "title": "D", "status": "active"}, "d"),
                              "meta/log/3c.md": log_entry("3c", "::3C — substrate moved; the freeze ends.")})
 res = land(p)
-assert res["seq"] == "3c" and res["display"] == "::3C"
+assert res["seq"] == "3c" and res["display"] == "::3c"
 assert store.resolve_ref("refs/tags/state/3c") == res["landed"], "tag points at the merge commit"
 assert canon_seq(store) == 0x3C
 print("4/6. first land = ::3C, tagged     OK", res["landed"][:10])

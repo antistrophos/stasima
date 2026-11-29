@@ -128,7 +128,7 @@ def _print_preview(pid, pv):
         print(DIM("  (no changes — already in canon, or empty)"))
     log = GREEN("✓ one") if pv["log_entry_ok"] else RED(f"✗ {len(pv['log_entries'])}")
     removes = RED(f"{len(pv['removes'])} — append-only, land will refuse") if pv["removes"] else GREEN("none")
-    print(f"  removes: {removes}    log entry: {log}    → would land at ::{pv['expected_seq'].upper()}")
+    print(f"  removes: {removes}    log entry: {log}    → would land at ::{pv['expected_seq']}")
     if pv["conflicts"]:
         print(RED(f"  conflicts: {pv['conflicts']}"))
     if pv.get("authors"):
@@ -210,7 +210,7 @@ def _proposals(config):
 
     # console channel: presence (you, here) + a deliberate confirmation. Not a y/N — typing the id
     # is the fat-finger guard appropriate to stamping canon.
-    print(BOLD(f"\nLand {CYAN(pid)} → canon ::{pv['expected_seq'].upper()}"))
+    print(BOLD(f"\nLand {CYAN(pid)} → canon ::{pv['expected_seq']}"))
     conf = _prompt("Type the proposal id to confirm the stamp (Enter cancels): ")
     if conf != pid:
         print(DIM("cancelled — nothing landed.")); return

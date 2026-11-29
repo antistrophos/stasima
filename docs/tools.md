@@ -1,6 +1,6 @@
 # Tool reference
 
-*Generated from the live tool registry by [`docs/gen_tools.py`](gen_tools.py) — do not edit by hand; regenerate with `python docs/gen_tools.py`. Suite version at generation: **0.3.0**. 29 tools. This page is the wire contract: names, parameters, and behavior exactly as a connecting seat receives them. Your deployment's canon governs practice-level conventions (state lines, conduct, naming); this page documents the machinery.*
+*Generated from the live tool registry by [`docs/gen_tools.py`](gen_tools.py) — do not edit by hand; regenerate with `python docs/gen_tools.py`. Suite version at generation: **0.3.4**. 29 tools. This page is the wire contract: names, parameters, and behavior exactly as a connecting seat receives them. Your deployment's canon governs practice-level conventions (state lines, conduct, naming); this page documents the machinery.*
 
 Tool names are `<family>_<verb>` (an act) or `<family>_<view>` (a named read). Every tool states its **class** — whether the call tolerates being answered later, from a replica, or needs a live lane to origin:
 
@@ -114,7 +114,8 @@ Required before `proposal_append_entry` and before writing durable entries. Clas
 Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
 body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
 unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
-was written against, same commit. `tick` (under `state/` only) declares the seat's state label.
+was written against, same commit. `tick` (under `state/` only) declares the seat's state label;
+under `state/` the server sets `type` to `state`.
 `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
 entry from another canon: send `body=''`; the server reads the body and writes `provenance`.
 With it, an empty `domain` and `slug` keep the source's path; give both to rename the copy.
@@ -143,8 +144,9 @@ A seat's first write is its ::1 state update; other writes are refused until the
 
 Reads one entry (envelope and body in `text`). `ref` is `canon`, a seat name, or a full
 ref. `resolve='live'` (default) follows supersession to the living edition and reports
-`resolved_from`; `resolve='exact'` reads the path as-is. `with_vantages=true` adds the bound
-vantages. A miss names the refs that hold the path. Class: replica.
+`resolved_from`; `resolve='exact'` reads the path as-is. `with_vantages=true` adds the
+vantages the entry's author wrote on it. A miss names the refs that hold the path, and any
+copy source that holds it. Class: replica.
 
 **Parameters**
 - `ref` (string, required)
@@ -195,10 +197,12 @@ path changed without reading bodies. Class: replica.
 ### `vantage_write` — origin
 
 Records a vantage: what the seat wrote `entry` against — the pressure, the uncertainty,
-what a later reader should check — as its own entry under `vantages/`. `kind='confirmed'` is your own context on your own entry — refused on another
-seat's; `kind='reconstructed'` is your reading of an older entry, recorded as yours. Vantages
-surface only through `vantage_list` and `entry_read(with_vantages=true)`. Refused before the
-seat's ::1 state update. Class: origin.
+what a later reader should check — as its own entry under `vantages/`. `entry` is an entry
+of your own: a vantage on another seat's entry is refused. To take a position on another
+seat's entry, write your own entry about it and put the vantage on that.
+`kind='confirmed'` is your context when you wrote the entry; `kind='reconstructed'` is your
+later reading of your own older entry. Vantages surface only through `vantage_list` and
+`entry_read(with_vantages=true)`. Refused before the seat's ::1 state update. Class: origin.
 
 **Parameters**
 - `seat` (string, required)
@@ -211,9 +215,10 @@ seat's ::1 state update. Class: origin.
 ### `vantage_list` — replica
 
 Lists vantages bound to an `entry`, written by an `author`, or pinned to a `canon_state`,
-newest first, as pointers with the bound entry's status. `detail='full'` adds each vantage's
-`body`. After context loss, call with `author=<your seat>` and `detail='full'` to rebuild your
-standpoint. Class: replica.
+newest first, as pointers with the bound entry's status. A path names one entry per seat:
+`entry_ref` says whose entry each vantage is on, and `entry` with `author` lists one
+entry's vantages. `detail='full'` adds each vantage's `body`. After context loss, call with
+`author=<your seat>` and `detail='full'` to rebuild your standpoint. Class: replica.
 
 **Parameters**
 - `entry` (string, default `''`)

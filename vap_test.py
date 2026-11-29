@@ -7,9 +7,11 @@ index-exclusion, no scaffold):
     horizon text never surfaces a vantage (the echo-guard), yet the same text is retrievable via vantage_list;
   - it surfaces only via the reverse-bound vantage_list projection: by entry (melody + harmony), by author,
     by canon-state;
-  - provenance is first-class and asserted: confirmed (the author's own horizon) vs reconstructed-by-X;
-  - the dignity guard (fork-guard posture): a 'confirmed' vantage on another instance's entry is refused
-    — you never confirm a horizon you did not author;
+  - provenance is first-class and asserted: confirmed (the author's context at the writing) vs
+    reconstructed-by-X (the author's later reading of its own older entry);
+  - a vantage is its author's, on its author's own entry: either kind on another seat's entry is
+    refused, and the refusal names what to do instead (an entry of your own, with its vantage);
+  - a path names one entry per seat: an entry's read shows its author's vantages and no other seat's;
   - canon-state is pinned server-side from the reconcile cursor, not author-supplied.
 """
 import os
@@ -20,11 +22,11 @@ import tempfile
 import anyio
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stasima.local_capstore import LocalCapStore
-from stasima.map_index import SqliteMapIndex, StubEmbedder
+from stasima.local_capstore import LocalCapStore, Approval
+from stasima.map_index import SqliteMapIndex, StubEmbedder, MapRow
 from stasima.audit_log import SqliteAuditLog
 from stasima.authz import DefaultPolicy
-from stasima.cap_server import build_server as _build_server_gated, compose_entry
+from stasima.cap_server import build_server as _build_server_gated, compose_entry, land_and_record
 
 def build_server(*a, **k):   # this test exercises other machinery; the join gate has its own test (join_test.py)
     k.setdefault("join_gate", False)
@@ -42,14 +44,16 @@ LocalCapStore(gd, approvers={"p"}).bootstrap_canon(
     "bootstrap")
 
 
+store = LocalCapStore(gd, approvers={"p"})
+index, emb, audit = SqliteMapIndex(mapdb), StubEmbedder(64), SqliteAuditLog(auditdb)
+
+
 def make_server():
     # many seats speak through one connection here — the server-owned bypass; binding_test owns the guard
-    return build_server(LocalCapStore(gd, approvers={"p"}),
-                        SqliteMapIndex(mapdb), StubEmbedder(64), SqliteAuditLog(auditdb), DefaultPolicy(),
-                        binding_mode="off")
+    return build_server(store, index, emb, audit, DefaultPolicy(), binding_mode="off")
 
 
-from _testkit import payload as pay   # the suite's shared result reader
+from _testkit import payload as pay, err_text   # the suite's shared result readers
 
 
 HORIZON = "the salient surrounding I figured against was tidal-flux-under-low-attention-zarquon-glimmerwharf"
@@ -84,29 +88,58 @@ async def main():
         vff = pay(await c.call_tool("vantage_list", {"entry": "practice/tide-note.md", "detail": "full"}))["vantages"]
         assert HORIZON in vff[0]["body"], "the excluded-from-search horizon surfaces via vantage_list (detail=full)"
 
-        # RECONSTRUCTED: Bram reads Aria's entry and records his scholarly reading — marked, never on her behalf
-        br = pay(await c.call_tool("vantage_write", {"seat": "Bram", "entry": "practice/tide-note.md",
-                                                  "body": "reading it now, the horizon looks like X",
-                                                  "op_id": "v2", "kind": "reconstructed"}))
-        assert br["kind"] == "reconstructed-by-Bram-from-record", br
+        # A VANTAGE IS ITS AUTHOR'S, ON ITS AUTHOR'S ENTRY (the practitioner's ruling, 2026-11-28): Bram
+        # did not write Aria's entry from where she stood, so he has no vantage on it. BOTH kinds are
+        # refused, and the refusal names what he does instead.
+        for op, kind in (("v2", "reconstructed"), ("v3", "confirmed")):
+            bad = await c.call_tool("vantage_write", {"seat": "Bram", "entry": "practice/tide-note.md",
+                                                   "body": "reading it now, the horizon looks like X",
+                                                   "op_id": op, "kind": kind})
+            assert bad.is_error, f"a {kind!r} vantage on another seat's entry must be refused"
+            msg = err_text(bad)
+            assert "not your entry" in msg and "Aria" in msg and "entry_write" in msg and "message" in msg, msg
 
-        # HARMONY: two authors' vantages on one entry — both surface, both attributed, no blend
+        # WHAT BRAM DOES INSTEAD: his position is an entry on HIS branch, and his vantage is on that
+        own = pay(await c.call_tool("entry_write", {"seat": "Bram", "domain": "practice",
+                "slug": "on-arias-tide-note", "body": "my reading of Aria's note", "op_id": "b-pos",
+                "references": ["practice/tide-note.md"], "vantage": "read cold, a week after she wrote it"}))
+        assert own["folded"]["kind"] == "confirmed", own
+
+        # RECONSTRUCTED stays, for a seat's later reading of ITS OWN older entry
+        ar = pay(await c.call_tool("vantage_write", {"seat": "Aria", "entry": "practice/tide-note.md",
+                                                  "body": "reading my own note back from the record",
+                                                  "op_id": "v2a", "kind": "reconstructed"}))
+        assert ar["kind"] == "reconstructed-by-Aria-from-record", ar
+
+        # MELODY: one author's vantages on one entry, over time. The refusals left no trace.
         vf2 = pay(await c.call_tool("vantage_list", {"entry": "practice/tide-note.md"}))["vantages"]
-        assert len(vf2) == 2 and {v["author"] for v in vf2} == {"Aria", "Bram"}, vf2
-
-        # DIGNITY GUARD: Bram cannot record a CONFIRMED vantage on Aria's entry — he didn't author it
-        bad = await c.call_tool("vantage_write", {"seat": "Bram", "entry": "practice/tide-note.md",
-                                               "body": "pretending this was my horizon",
-                                               "op_id": "v3", "kind": "confirmed"})
-        assert bad.is_error, "a 'confirmed' vantage on another's entry must be refused"
-
-        # MELODY: one author's vantage-thread
+        assert len(vf2) == 2 and {v["author"] for v in vf2} == {"Aria"}, vf2
+        assert all(v["entry_ref"] == "Aria" for v in vf2), ("each row says whose entry it is on", vf2)
         mine = pay(await c.call_tool("vantage_list", {"author": "Aria"}))["vantages"]
-        assert len(mine) == 1 and mine[0]["entry"] == "practice/tide-note.md", mine
+        assert len(mine) == 2 and all(v["entry"] == "practice/tide-note.md" for v in mine), mine
 
-        # the dignity refusal left no trace — Aria's entry still has exactly the two legitimate vantages
-        vf3 = pay(await c.call_tool("vantage_list", {"entry": "practice/tide-note.md"}))["vantages"]
-        assert len(vf3) == 2, ("the refused confirmed vantage must not have been recorded", vf3)
+        # ONE PATH, TWO SEATS, TWO ENTRIES (the second-seat finding on Debut: every join that takes the
+        # taught slug is state/first-standing.md). Each seat's read shows its own vantage and not the
+        # other's; the list by path shows both, and says whose entry each is on.
+        for who in ("Aria", "Bram"):
+            r = await c.call_tool("entry_write", {"seat": who, "domain": "state", "slug": "first-standing",
+                    "body": f"{who} stands here", "op_id": f"join-{who}", "tick": "1",
+                    "vantage": f"what {who} joined against"})
+            assert not r.is_error, r
+        for who, other in (("Aria", "Bram"), ("Bram", "Aria")):
+            jr = pay(await c.call_tool("entry_read", {"ref": who, "path": "state/first-standing.md",
+                                                    "with_vantages": True}))
+            assert [v["author"] for v in jr["vantages"]] == [who], (f"{other}'s vantage listed on {who}'s join", jr)
+        both = pay(await c.call_tool("vantage_list", {"entry": "state/first-standing.md"}))["vantages"]
+        assert {(v["author"], v["entry_ref"]) for v in both} == {("Aria", "Aria"), ("Bram", "Bram")}, both
+        one = pay(await c.call_tool("vantage_list", {"entry": "state/first-standing.md", "author": "Bram"}))
+        assert one["total"] == 1, ("entry with author lists one entry's vantages", one)
+
+        # THE SERVER FILLS IN WHAT THE PATH DECIDES: those two joins carried no `type`, as the taught
+        # call carries none, and both are type `state`
+        for who in ("Aria", "Bram"):
+            listed = pay(await c.call_tool("entry_list", {"ref": who, "path": "state"}))["entries"]
+            assert [e["type"] for e in listed if e["path"] == "state/first-standing.md"] == ["state"], listed
 
         # binds normalization: a bare coordinate (missing .md) is normalized at write, never stored
         # unresolvable (the mis-bound-coordinate finding from the live vantage audit). Last so the
@@ -179,28 +212,60 @@ async def main():
         sv = pay(await c.call_tool("vantage_list", {"entry": "practice/fold-note.md"}))["vantages"]
         assert any(v["path"] == "vantages/af1-vap.md" and v["entry_status"] == "superseded" for v in sv), sv
 
-        # CROSS-REF binds_status (review finding 5): Bram records a reconstructed vantage on ARIA's
-        # entry; Aria supersedes it; Bram's vantage must still show binds_status=superseded even though
-        # the bound entry lives on Aria's ref, not Bram's. Aria also confirms her own vantage on it, so
-        # xref carries a two-author HARMONY (2 vantages) — the material the paging assertion needs.
+        # STALENESS ON EVERY VANTAGE OF A RETIRED ENTRY: Aria gives xref two vantages, one at the
+        # writing and one read back later, then supersedes it; both pointers carry
+        # entry_status=superseded. Two vantages are also the material the paging assertion needs.
         await c.call_tool("entry_write", {"seat": "Aria", "domain": "practice", "slug": "xref",
                 "body": "cross-ref target", "op_id": "xr1"})
         pay(await c.call_tool("vantage_write", {"seat": "Aria", "entry": "practice/xref.md",
                 "body": "Aria's own horizon on xref", "op_id": "xrva", "kind": "confirmed"}))
-        await c.call_tool("canon_diff", {"seat": "Bram"})
-        pay(await c.call_tool("vantage_write", {"seat": "Bram", "entry": "practice/xref.md",
-                "body": "my scholarly reading of Aria's xref", "op_id": "xrv", "kind": "reconstructed"}))
+        pay(await c.call_tool("vantage_write", {"seat": "Aria", "entry": "practice/xref.md",
+                "body": "my own xref, read back from the record", "op_id": "xrv", "kind": "reconstructed"}))
         await c.call_tool("entry_write", {"seat": "Aria", "domain": "practice", "slug": "xref-v2",
                 "body": "restated", "op_id": "xr2", "supersedes": ["practice/xref.md"]})
         await c.call_tool("entry_write", {"seat": "Aria", "domain": "practice", "slug": "xref",
                 "body": "cross-ref target", "op_id": "xr3", "status": "superseded",
                 "superseded_by": ["practice/xref-v2.md"]})
         xrv = pay(await c.call_tool("vantage_list", {"entry": "practice/xref.md"}))["vantages"]
-        assert len(xrv) == 2, ("two-author harmony on xref", xrv)
-        bram_v = [v for v in xrv if v["author"] == "Bram"]
-        assert bram_v and bram_v[0]["entry_status"] == "superseded", ("cross-ref binds_status blank", xrv)
+        assert len(xrv) == 2, ("two vantages on xref", xrv)
+        assert all(v["entry_status"] == "superseded" and v["entry_ref"] == "Aria" for v in xrv), xrv
 
-        # OFFSET paging (review finding 6): limit 1 + offset walks the full harmony without loss
+        # A RECORD FROM BEFORE THE RULING: older canons hold vantages one seat wrote on ANOTHER seat's
+        # entry. The row stays on its author's branch and lists there; the entry's own read no longer
+        # shows it, and the list says the entry it names is not on the vantage's own branch.
+        index.upsert(MapRow(ref="refs/cap/perspectives/Bram", path="vantages/old-reading.md", is_canon=False,
+                            authoring_instance="Bram", type="vap", status="active",
+                            vantage="reconstructed-by-Bram-from-record", links=["practice/xref-v2.md"],
+                            title="an old reading", body_text="written when this was allowed"))
+        old = pay(await c.call_tool("vantage_list", {"author": "Bram", "entry": "practice/xref-v2.md"}))["vantages"]
+        assert len(old) == 1 and old[0]["entry_ref"] == "" and old[0]["entry_status"] == "active", old
+        seen = pay(await c.call_tool("entry_read", {"ref": "Aria", "path": "practice/xref-v2.md",
+                                                  "with_vantages": True}))["vantages"]
+        assert seen == [], ("another seat's old vantage must not list on the entry", seen)
+
+        # CANON: a landed entry shows its AUTHOR's vantages. Aria proposes her own fold-note-v2 (she
+        # holds no vantage on it yet, so she writes one); Bram holds an entry of his own at the same
+        # path with a vantage. Canon's read shows hers alone.
+        pay(await c.call_tool("vantage_write", {"seat": "Aria", "entry": "practice/fold-note-v2.md",
+                "body": "why I restated the fold note", "op_id": "fn2v", "kind": "confirmed"}))
+        await c.call_tool("canon_reconcile", {"seat": "Aria", "body": "current"})
+        for args in ({"domain": "practice", "slug": "fold-note-v2", "body": "a folded note, restated",
+                      "op_id": "p1"},
+                     {"domain": "meta/log", "slug": "3c", "body": "the first land", "op_id": "p1-log",
+                      "type": "log", "seq": "3c"}):
+            r = await c.call_tool("proposal_append_entry", {"seat": "Aria", "proposal_id": "p-1", **args})
+            assert not r.is_error, r
+        r = await c.call_tool("entry_write", {"seat": "Bram", "domain": "practice", "slug": "fold-note-v2",
+                "body": "Bram's different text at the same path", "op_id": "b-fn2",
+                "vantage": "Bram's own, on Bram's own"})
+        assert not r.is_error, r
+        prepared = store.prepare_merge("refs/cap/proposals/p-1")
+        land_and_record(store, index, emb, audit, prepared, Approval(prepared.candidate_oid, "p", "cli"))
+        landed = pay(await c.call_tool("entry_read", {"ref": "canon", "path": "practice/fold-note-v2.md",
+                                                    "with_vantages": True}))
+        assert [v["path"] for v in landed["vantages"]] == ["vantages/fn2v.md"], landed["vantages"]
+
+        # OFFSET paging (review finding 6): limit 1 + offset walks the full list without loss
         pg0 = pay(await c.call_tool("vantage_list", {"entry": "practice/xref.md", "limit": 1}))
         assert pg0["truncated"] and pg0["count"] == 1 and pg0["total"] == 2 and pg0["offset"] == 0, pg0
         pg1 = pay(await c.call_tool("vantage_list", {"entry": "practice/xref.md", "limit": 1, "offset": 1}))
@@ -226,8 +291,8 @@ async def main():
         assert int(e3["instance_depth"]) == int(env2["instance_depth"]) + 1, "depth stays monotonic through a fold"
 
     print("OK -- VAP: index-excluded like IMP (horizon never in universal search, retrievable via vantage_list); "
-          "reverse-bound projection (melody + harmony); authored-vs-reconstructed first-class; "
-          "confirmed-on-another's-entry refused, no trace.")
+          "a vantage is its author's on its author's own entry (either kind on another seat's is refused, "
+          "no trace); one path on two seats reads as two entries; canon shows the author's.")
 
 
 anyio.run(main)
