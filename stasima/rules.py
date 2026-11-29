@@ -204,20 +204,6 @@ class Rules:
             raise Denied(f"tick= must be a hex seq (e.g. '1a' — lowercase, no '::'), got {tick!r}")
         return format(n, "x")
 
-    @staticmethod
-    def check_tick_after(tick, tick_after):
-        """The form of `tick_after`, the confirmation for a tick that is not the next number;
-        returns it in the stored form of a tick. It confirms a tick, so it is refused without one."""
-        if not tick_after:
-            return ""
-        if not tick:
-            raise Denied("tick_after confirms a tick that is not your next number. Give `tick` with it, "
-                         "or drop tick_after.")
-        n = Rules._tick_number(tick_after)
-        if n is None:
-            raise Denied(f"tick_after= must be a hex seq (e.g. '1a' — lowercase, no '::'), got {tick_after!r}")
-        return format(n, "x")
-
     def tick_trail(self, tip):
         """A seat's declared trail at commit `tip`, as the `tick` field holds it: `held` is
         {number: the path that first declared it}, `last` is (number, path) for the tick declared
@@ -238,19 +224,22 @@ class Rules:
                 nxt += 1
         return {"held": held, "last": last, "next": nxt}
 
-    def check_tick_declared(self, actor, tip, path, tick, tick_after=""):
+    def check_tick_declared(self, actor, tip, path, tick):
         """A seat declares its own clock and the server never moves it. The server holds a new
-        declaration to the seat's own trail in two ways (the practitioner's ruling, 2026-11-28).
+        declaration to the seat's own trail in two ways (the practitioner's rulings, 2026-11-28
+        and 2026-11-29).
 
         The hard rule: a number the seat has declared is never declared again. The soft rule: the
         next number is the first one after the seat's last that it has not declared. Any other
-        number is refused, with the last and the next in the refusal, and is accepted when the call
-        comes again with `tick_after` = the seat's last tick. That is the resistance: the seat has
-        to read where it stands before it leaves the line.
+        number is warned about once: the write is refused with the last and the next in the
+        refusal, and the same number sent again is accepted. The warning is a row in the audit
+        log (`tick_warning`), and the seat's most recent one is what is remembered: it frees that
+        number against that last tick, and nothing else. With no audit log nothing can remember
+        a warning, so none is given.
 
         Both rules read the `tick` field only. A label a seat declared in prose is not seen, so a
-        seat whose field is behind its prose meets the soft rule once and confirms. A seat with no
-        tick in the field has no last, and nothing to be held to; the join holds a new seat to 1.
+        seat whose field is behind its prose is warned once. A seat with no tick in the field has
+        no last, and nothing to be held to; the join holds a new seat to 1.
 
         A tick belongs to the first write of its entry (the conventions' "no back-fill"). Writing
         a path again declares nothing: a call that gives no tick keeps what the path holds (a
@@ -258,8 +247,8 @@ class Rules:
         another tick is refused. Without this the hard rule could be passed by rewriting an entry.
 
         Keyed to the CAS attempt's tip, like the body guard, so two writes of one number cannot
-        both pass. Returns (the tick the entry carries, the last tick when a confirmation was used
-        or None)."""
+        both pass. Returns (the tick the entry carries, the last tick when the number came through
+        after its warning or None)."""
         if not path.startswith("state/"):
             return tick, None
         old = self.es.blob_at(tip, path)
@@ -293,20 +282,17 @@ class Rules:
                          f"twice: a correction is declared forward, as a new state update. {where} "
                          f"Send tick='{nxt:x}', or leave `tick` out if this entry is not a state update. "
                          f"Nothing was written.")
-        if last is None or n == nxt:
+        if last is None or n == nxt or self.es.audit is None:
             return tick, None
-        if tick_after:
-            if int(tick_after, 16) == last[0]:
-                return tick, format(last[0], "x")
-            self.es.log(actor, "entry_write", target_path=path, outcome="denied",
-                        detail={"reason": "tick_after is not the last tick", "tick": tick, "tick_after": tick_after})
-            raise Denied(f"tick_after='{tick_after}' is not your last tick. {where} To declare ::{n:x} on "
-                         f"purpose, send tick_after='{last[0]:x}'. Nothing was written.")
-        self.es.log(actor, "entry_write", target_path=path, outcome="denied",
+        was = format(last[0], "x")
+        warned = (self.es.last_event(actor, "tick_warning") or {}).get("detail") or {}
+        if warned.get("tick") == tick and warned.get("last") == was:
+            return tick, was                               # warned once about this number; it is the seat's to declare
+        self.es.log(actor, "tick_warning", target_path=path, outcome="denied",
                     detail={"reason": "tick is not the next number", "tick": tick,
-                            "last": format(last[0], "x"), "next": format(nxt, "x")})
+                            "last": was, "next": format(nxt, "x")})
         raise Denied(f"::{n:x} is not your next number. {where} Send tick='{nxt:x}'. To declare ::{n:x} on "
-                     f"purpose, send the same call again with tick_after='{last[0]:x}'. Nothing was written.")
+                     f"purpose, send the same call again: this warning is given once. Nothing was written.")
 
     # ---------------------------------------------------------------- where a copy may go
     @staticmethod

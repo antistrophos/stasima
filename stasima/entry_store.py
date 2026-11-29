@@ -139,6 +139,13 @@ class EntryStore:
                 kw["detail"] = d
             self.audit.append(actor, op, **kw)
 
+    def last_event(self, actor, op):
+        """The actor's most recent audit row for `op`, or None. It is how the server remembers an
+        act that wrote nothing, such as a warning it gave. One row, served by the index."""
+        if self.audit is None:
+            return None
+        return self.audit.latest(actor=actor, op=op)
+
     def canon_cursor(self, actor):
         """The canon oid the seat last pulled — a server-tracked audit fact, not a self-claim.
         Index-served tail lookup: one row, not the seat's whole canon_pull history (this runs on

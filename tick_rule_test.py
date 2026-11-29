@@ -1,20 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-The tick rule (the practitioner's ruling, 2026-11-28): a seat declares its own clock, the server
-never moves it, and the server holds a new declaration to the seat's own trail.
+The tick rule (the practitioner's rulings, 2026-11-28 and 2026-11-29): a seat declares its own
+clock, the server never moves it, and the server holds a new declaration to the seat's own trail.
 
   1. `seat_state` and a state update's answer carry the standing: `last_tick`, `next_tick`, and
      the `state_line`, filled in from the `tick` field and the canon the seat reconciled with;
-  2. the hard rule: a number the seat has declared is refused, and no confirmation frees it;
-  3. the soft rule: a number that is not the next one is refused with the last and the next in the
-     refusal, and accepted when the call comes again with `tick_after` = the last tick;
+  2. the hard rule: a number the seat has declared is refused, however often it is sent;
+  3. the soft rule: a number that is not the next one is warned about once: refused with the last
+     and the next in the refusal, and accepted when the same call is sent again;
   4. the order is the order of first writes: after a deliberate step back, the next number follows
      the step, and a number already held is passed over;
-  5. a tick belongs to the first write of its entry: a path written again keeps the tick it has,
+  5. a warning frees one number against one last tick, and only the most recent one is remembered;
+  6. a tick belongs to the first write of its entry: a path written again keeps the tick it has,
      and a call that gives another is refused;
-  6. the forms: one stored form for a tick; `tick_after` needs a tick; a reconcile report never ticks;
-  7. a seat with no tick in the field has no last and is held to nothing;
-  8. each refusal is audited with its reason, and nothing is written.
+  7. the forms: one stored form for a tick; a reconcile report never ticks;
+  8. a seat with no tick in the field has no last and is held to nothing;
+  9. each refusal and each warning is audited, and nothing is written by either.
 """
 import os
 import sys
@@ -43,6 +44,7 @@ store.commit(PERSP_PREFIX + "Old", {"practice/legacy.md": e("kno", "written befo
 
 mcp = build_server(store, index, StubEmbedder(64), audit, binding_mode="off", deployment_name="Trial", seq_origin=0)
 n_op = [0]
+WARNED = ["send the same call again: this warning is given once", "Nothing was written"]
 
 
 async def main():
@@ -93,24 +95,24 @@ async def main():
         print("1. standing: the canon clock alone before the join; after a tick, the line, the last and the next")
 
         # 2. the hard rule
-        said = await no(["::2 is already declared, at state/second.md", "declared forward", "Send tick='3'",
-                         "Nothing was written"], "again", "2")
-        await no(["::2 is already declared"], "again", "2", tick_after="2")      # no confirmation frees it
-        assert not held("state/again.md"), said
-        print("2. a number the seat has declared is refused, with or without a confirmation")
+        for _ in range(2):                               # sending it again frees nothing
+            said = await no(["::2 is already declared, at state/second.md", "declared forward", "Send tick='3'",
+                             "Nothing was written"], "again", "2")
+            assert "this warning is given once" not in said, said
+        assert not held("state/again.md")
+        print("2. a number the seat has declared is refused, however often it is sent")
 
-        # 3. the soft rule
+        # 3. the soft rule: warned once
         await no(["::5 is not your next number", "Your last tick is ::2 (state/second.md), so the next is ::3",
-                  "Send tick='3'", "tick_after='2'", "Nothing was written"], "fifth", "5")
-        await no(["tick_after='1' is not your last tick", "send tick_after='2'"], "fifth", "5", tick_after="1")
+                  "Send tick='3'", *WARNED], "fifth", "5")
         assert not held("state/fifth.md")
-        w = await ok("fifth", "5", tick_after="::2")
+        w = await ok("fifth", "5")                       # the same call again
         assert w["last_tick"] == {"tick": "5", "path": "state/fifth.md"} and w["next_tick"] == "6", w
-        print("3. a number that is not the next is refused, then accepted with tick_after = the last tick")
+        print("3. a number that is not the next is refused once, then accepted when the call is sent again")
 
         # 4. the order is the order of first writes
-        await no(["::3 is not your next number", "so the next is ::6", "tick_after='5'"], "third", "3")
-        await ok("third", "3", tick_after="5")           # a deliberate step back
+        await no(["::3 is not your next number", "so the next is ::6", *WARNED], "third", "3")
+        await ok("third", "3")                           # a deliberate step back
         s = await state()
         assert s["last_tick"]["tick"] == "3" and s["next_tick"] == "4", s      # the next follows the step
         await ok("fourth", "4")
@@ -122,7 +124,18 @@ async def main():
         assert replay.get("replayed") is True and replay["oid"] == last["oid"], replay
         print("4. after a step back the next number follows the step; a held number is passed over")
 
-        # 5. a tick belongs to the first write of its entry
+        # 5. what a warning frees
+        await no(["::9 is not your next number", *WARNED], "ninth", "9")
+        await no(["::8 is not your next number", *WARNED], "eighth", "8")      # another number: its own warning
+        await no(["::9 is not your next number", *WARNED], "ninth", "9")       # only the latest warning is remembered
+        await ok("seventh", "7")                                                # the seat takes the next number after all
+        await no(["::9 is not your next number", "Your last tick is ::7 (state/seventh.md), so the next is ::8",
+                  *WARNED], "ninth", "9")                                       # its standing changed: warned again
+        await ok("ninth", "9")
+        assert not held("state/eighth.md")
+        print("5. a warning frees one number against one last tick; the most recent warning is the one remembered")
+
+        # 6. a tick belongs to the first write of its entry
         again = dict(status="superseded", superseded_by=["state/fifth.md"])
         r = await c.call_tool("entry_write", {"seat": "Nova", "domain": "state", "slug": "second",
                                              "body": "where I stand: second", "op_id": "retire-2", **again})
@@ -132,30 +145,29 @@ async def main():
         r = await c.call_tool("entry_write", {"seat": "Nova", "domain": "state", "slug": "second", "tick": "2",
                                              "body": "where I stand: second", "op_id": "retire-2b", **again})
         assert not is_err(r), err_text(r)
-        r = await c.call_tool("entry_write", {"seat": "Nova", "domain": "state", "slug": "second", "tick": "9",
-                                             "body": "where I stand: second", "op_id": "retire-2c", **again})
-        assert is_err(r) and "state/second.md is already written and declared ::2" in err_text(r), err_text(r)
-        assert "never changes after" in err_text(r) and "Send tick='2', or leave `tick` out" in err_text(r)
-        r = await c.call_tool("entry_write", {"seat": "Nova", "domain": "state", "slug": "a-note", "tick": "7",
+        for _ in range(2):                               # not a warning: sending it again frees nothing
+            r = await c.call_tool("entry_write", {"seat": "Nova", "domain": "state", "slug": "second", "tick": "b",
+                                                 "body": "where I stand: second", "op_id": "retire-2c", **again})
+            assert is_err(r) and "state/second.md is already written and declared ::2" in err_text(r), err_text(r)
+            assert "never changes after" in err_text(r) and "Send tick='2', or leave `tick` out" in err_text(r)
+        r = await c.call_tool("entry_write", {"seat": "Nova", "domain": "state", "slug": "a-note", "tick": "a",
                                              "body": "where I stand: a-note", "op_id": "backfill"})
         assert is_err(r) and "is already written and carries no tick" in err_text(r), err_text(r)
         await ok("sixth", "6", op_id="the-sixth-later")             # the same entry again, after other writes
         s = await state()
-        assert s["last_tick"] == {"tick": "6", "path": "state/sixth.md"} and s["next_tick"] == "7", s
-        print("5. a path written again keeps its tick; another tick, or a first tick, is refused there")
+        assert s["last_tick"] == {"tick": "9", "path": "state/ninth.md"} and s["next_tick"] == "a", s
+        print("6. a path written again keeps its tick; another tick, or a first tick, is refused there")
 
-        # 6. the forms
-        await no(["tick_after confirms a tick"], "no-tick", "", tick_after="6")
-        await no(["tick_after= must be a hex seq"], "seventh", "7", tick_after="six")
+        # 7. the forms
         for bad in ("0x1a", "-1", "1_0", "::"):
             await no(["tick= must be a hex seq"], "bad", bad)
-        await ok("tenth", "::00A", tick_after="6")
+        await ok("tenth", "::00A")                       # ten, the next number, in another spelling
         s = await state()
         assert s["ticks"]["state/tenth.md"] == "a" and s["last_tick"]["tick"] == "a" and s["next_tick"] == "b", s
         await no(["a reconcile report never carries a tick"], "reconciled-by-hand", "b")
-        print("6. one stored form for a tick; tick_after needs a tick; a reconcile report never ticks")
+        print("7. one stored form for a tick; a reconcile report never ticks")
 
-        # 7. a seat with no tick in the field
+        # 8. a seat with no tick in the field
         await c.call_tool("canon_diff", {"seat": "Old"})
         await c.call_tool("canon_reconcile", {"seat": "Old", "body": "first pull"})
         s = await state("Old")
@@ -164,19 +176,22 @@ async def main():
         assert w["last_tick"]["tick"] == "3b" and w["next_tick"] == "3c", w
         await ok("next", "3c", seat="Old")
         await no(["::3b is already declared, at state/now.md"], "once-more", "3b", seat="Old")
-        print("7. a seat with no tick in the field declares its first freely, and is held to it after")
+        print("8. a seat with no tick in the field declares its first freely, and is held to it after")
 
-    # 8. the refusals are audited with their reasons
+    # 9. the audit log holds each refusal and each warning
     reasons = [(ev.get("detail") or {}).get("reason") for ev in audit.events(op="entry_write")
                if ev.get("outcome") == "denied"]
-    for want, count in [("tick already declared", 4), ("tick is not the next number", 2),
-                        ("tick_after is not the last tick", 1), ("an entry's tick never changes", 2)]:
+    for want, count in [("tick already declared", 4), ("an entry's tick never changes", 3)]:
         assert reasons.count(want) == count, (want, reasons.count(want), reasons)
-    confirmed = [ev["detail"] for ev in audit.events(op="entry_write")
-                 if (ev.get("detail") or {}).get("tick_after") and ev.get("outcome") != "denied"]
-    assert [(d["tick"], d["tick_after"]) for d in confirmed] == [("5", "2"), ("3", "5"), ("a", "6")], confirmed
-    print("8. each refusal is audited with its reason; a confirmed tick is recorded with the tick it left")
+    warnings = [(ev["detail"]["tick"], ev["detail"]["last"], ev["detail"]["next"], ev["outcome"])
+                for ev in audit.events(op="tick_warning")]
+    assert warnings == [("5", "2", "3", "denied"), ("3", "5", "6", "denied"), ("9", "6", "7", "denied"),
+                        ("8", "6", "7", "denied"), ("9", "6", "7", "denied"), ("9", "7", "8", "denied")], warnings
+    came_through = [(ev["detail"]["tick"], ev["detail"]["last_tick"]) for ev in audit.events(op="entry_write")
+                    if (ev.get("detail") or {}).get("warned")]
+    assert came_through == [("5", "2"), ("3", "5"), ("9", "7")], came_through
+    print("9. each refusal and each warning is a row; a number that came through after one is recorded with the tick it left")
 
 
 anyio.run(main)
-print("\nOK -- the tick rule: a number is declared once; the next is expected; any other needs the last tick.")
+print("\nOK -- the tick rule: a number is declared once; the next is expected; any other is warned about once.")

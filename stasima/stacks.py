@@ -397,15 +397,15 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                    supersedes: list[str] | None = None, status: str = "active",
                    superseded_by: list[str] | None = None,
                    vantage: str = "", vantage_title: str = "", tick: str = "",
-                   thread: str = "", copy_from: str = "", tick_after: str = "") -> dict:
+                   thread: str = "", copy_from: str = "") -> dict:
         """Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
         body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
         unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
         was written against, same commit. `tick` (under `state/` only) declares the seat's state
         label, and the answer carries the `state_line`. A number the seat has declared is refused.
-        The next number is the first after the seat's last tick; any other is refused with the last
-        and the next, and accepted when sent again with `tick_after` = the last tick. A tick is
-        declared at an entry's first write and never changes after.
+        The next number is the first after the seat's last tick; any other is warned about once
+        (refused, with the last and the next) and accepted when the same call is sent again. A tick
+        is declared at an entry's first write and never changes after.
         The path decides `type` under `state/`, `argot/` and the orientation folder; elsewhere leave
         it out, or give a type this deployment has. `status` is `active` or `superseded`.
         `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
@@ -423,7 +423,6 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         _authz(seat, "entry_write", ref, path)
         _binding_stamp = principal.stamp
         tick = rules.check_tick(tick, domain)
-        tick_after = rules.check_tick_after(tick, tick_after)
         _require_reconciled(seat, "entry_write")      # reconcile, then the join: the taught order
         _join_gate(seat, "entry_write", domain=domain, tick=tick)
         if thread:
@@ -456,12 +455,12 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             # per-tip work, re-run on a CAS retry: guard + pins + composition all keyed to `btip`
             _check_immutable(seat, btip, path, body)
             # the seat's own trail holds a new tick; a path written again keeps the tick it has
-            kept, confirmed = rules.check_tick_declared(seat, btip, path, tick, tick_after)
+            kept, warned_at = rules.check_tick_declared(seat, btip, path, tick)
             if kept:
                 envelope["tick"] = kept
             else:
                 envelope.pop("tick", None)
-            ticked.update(tick=kept, after=confirmed)
+            ticked.update(tick=kept, warned_at=warned_at)
             _keep_provenance(envelope, btip, path, body)
             _pin(envelope, seat, btip)
             entries = [(path, envelope, body)]
@@ -508,8 +507,8 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                                    "to fold, author under a new op_id")
             return out
         detail = {"folded": vap_path} if vap_path else None
-        if ticked.get("after"):       # a tick that was not the next number, confirmed against the last
-            detail = dict(detail or {}, tick=ticked["tick"], tick_after=ticked["after"])
+        if ticked.get("warned_at"):   # a tick that was not the next number, sent again after its warning
+            detail = dict(detail or {}, tick=ticked["tick"], last_tick=ticked["warned_at"], warned=True)
         if ticked.get("tick"):        # a state update: hand back the line the seat now ends its turns with
             out.update(_standing(seat, r.oid))
         if envelope.get("provenance"):

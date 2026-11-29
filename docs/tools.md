@@ -118,9 +118,9 @@ body — refused; revise with a new entry carrying `supersedes`, then re-write t
 unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
 was written against, same commit. `tick` (under `state/` only) declares the seat's state
 label, and the answer carries the `state_line`. A number the seat has declared is refused.
-The next number is the first after the seat's last tick; any other is refused with the last
-and the next, and accepted when sent again with `tick_after` = the last tick. A tick is
-declared at an entry's first write and never changes after.
+The next number is the first after the seat's last tick; any other is warned about once
+(refused, with the last and the next) and accepted when the same call is sent again. A tick
+is declared at an entry's first write and never changes after.
 The path decides `type` under `state/`, `argot/` and the orientation folder; elsewhere leave
 it out, or give a type this deployment has. `status` is `active` or `superseded`.
 `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living
@@ -149,7 +149,6 @@ writes are refused until then. Class: origin.
 - `tick` (string, default `''`)
 - `thread` (string, default `''`)
 - `copy_from` (string, default `''`)
-- `tick_after` (string, default `''`)
 
 ### `entry_read` — replica
 
