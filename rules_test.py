@@ -96,16 +96,30 @@ class _Store:
     def __init__(self, git, index=None, audit=object()):
         self.store, self.index_db, self.audit = git, index, audit
         self.has_map = index is not None
-        self.rows, self.blobs, self.held = [], {}, set()
+        self.rows, self.blobs, self.held, self.details = [], {}, set(), []
 
     def log(self, actor, op, **kw):
         self.rows.append((actor, op, kw.get("outcome"), (kw.get("detail") or {}).get("reason")))
+        self.details.append((actor, op, kw.get("detail") or {}))
+
+    def last_event(self, actor, op):
+        if self.audit is None:
+            return None
+        found = [d for a, o, d in self.details if (a, o) == (actor, op)]
+        return {"detail": found[-1]} if found else None
+
+    details = None
 
     def exists(self, ref, path):
         return (ref, path) in self.held
 
     def blob_at(self, tip, path):
         return self.blobs.get((tip, path))
+
+    def ticks_at(self, tip):
+        return list(self.ticks.get(tip, ()))        # [(tick, path)], in the order of first writes
+
+    ticks = {}
 
 
 P = "refs/cap/perspectives/"
@@ -292,4 +306,49 @@ for near in ("tilth", " Tilth "):
 assert "no seat named 'Ghost' is here" in refused(r5.check_relaying_seat, "Ghost")
 print("17. the relaying seat: no name, or a seat that is here in its exact casing")
 
-print("\nOK -- seventeen rules, each checked alone.")
+# ---- 18. the tick against the seat's own trail
+for text, want in [("::1A", "1a"), ("00a", "a"), ("0", "0")]:
+    assert Rules.check_tick(text, "state") == want, text                  # one stored form
+for bad in ("0x1a", "-1", "1_0", "::", "one"):
+    assert "hex seq" in refused(Rules.check_tick, bad, "state"), bad
+
+es8 = _Store(git)
+es8.ticks = {"t": [("1", "state/one.md"), ("2", "state/two.md"), ("7", "state/seven.md"), ("3", "state/three.md")]}
+es8.blobs[("t", "state/two.md")] = compose_entry({"type": "state", "title": "2", "status": "active", "tick": "2"}, "b").encode()
+es8.blobs[("t", "state/bare.md")] = compose_entry({"type": "state", "title": "b", "status": "active"}, "b").encode()
+r8 = Rules(es8)
+trail = r8.tick_trail("t")
+assert trail["last"] == (3, "state/three.md") and trail["next"] == 4, trail        # the last WRITTEN, not the highest
+assert trail["held"] == {1: "state/one.md", 2: "state/two.md", 7: "state/seven.md", 3: "state/three.md"}
+assert r8.tick_trail("empty") == {"held": {}, "last": None, "next": None}
+tick = lambda path, t, seat="Wren": r8.check_tick_declared(seat, "t", path, t)
+assert tick("state/new.md", "4") == ("4", None) and tick("state/new.md", "") == ("", None)
+assert tick("practice/x.md", "") == ("", None)                                     # not a state entry: nothing to ask
+for _ in range(2):                                                                 # sent again: still refused
+    assert "::7 is already declared, at state/seven.md" in refused(tick, "state/new.md", "7")
+said = refused(tick, "state/new.md", "9")
+assert "::9 is not your next number" in said and "::3 (state/three.md), so the next is ::4" in said, said
+assert "send the same call again: this warning is given once" in said and "Nothing was written" in said, said
+assert "::9 is not your next number" in refused(tick, "state/new.md", "9", "Bram")  # a warning is the seat's own
+assert tick("state/new.md", "9") == ("9", "3")                                     # warned once: now it is accepted
+assert "::8 is not your next number" in refused(tick, "state/new.md", "8")         # another number, another warning
+assert "::9 is not your next number" in refused(tick, "state/new.md", "9")         # the latest warning alone is held
+assert tick("state/two.md", "") == ("2", None) and tick("state/two.md", "2") == ("2", None)   # written again: kept
+assert "is already written and declared ::2" in refused(tick, "state/two.md", "5")
+assert "is already written and carries no tick" in refused(tick, "state/bare.md", "4")
+assert tick("state/bare.md", "") == ("", None)
+assert "a reconcile report never carries a tick" in refused(tick, "state/reconciled-abc.md", "4")
+assert Rules(_Store(git)).check_tick_declared("Wren", "t", "state/first.md", "3b") == ("3b", None)   # no last: free
+quiet = _Store(git, audit=None)                                                    # no audit log: nothing remembers
+quiet.ticks = es8.ticks
+assert Rules(quiet).check_tick_declared("Wren", "t", "state/new.md", "9") == ("9", None)
+assert "::7 is already declared" in refused(Rules(quiet).check_tick_declared, "Wren", "t", "state/new.md", "7")
+assert [(row[1], row[3]) for row in es8.rows] == [
+    ("entry_write", "tick already declared"), ("entry_write", "tick already declared"),
+    ("tick_warning", "tick is not the next number"), ("tick_warning", "tick is not the next number"),
+    ("tick_warning", "tick is not the next number"), ("tick_warning", "tick is not the next number"),
+    ("entry_write", "an entry's tick never changes"), ("entry_write", "an entry's tick never changes")], es8.rows
+print("18. tick: declared once; the next is the first free number after the last written, and any other is warned "
+      "about once; a written path keeps its tick")
+
+print("\nOK -- eighteen rules, each checked alone.")

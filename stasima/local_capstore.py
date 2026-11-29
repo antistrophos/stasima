@@ -406,6 +406,25 @@ class LocalCapStore:
             raise PathNotFound(f"{ref}: {err.strip()}")
         return [p for p in out.decode("utf-8", "replace").split("\0") if p]
 
+    def added_paths(self, commit: str, prefix: str = "") -> list[str]:
+        """The paths under `prefix` in the order their files were first added, oldest first, read
+        along the history of `commit` (a ref or an oid). A path written again later keeps its first
+        place. A perspective only ever adds, so this is the order its entries were first written.
+        One git call, with -z as every listing of paths has."""
+        args = ["log", "--reverse", "--diff-filter=A", "--name-only", "-z", "--format=", commit]
+        if prefix:
+            args += ["--", prefix]
+        rc, out, err = self._run(*args)
+        if rc != 0:
+            raise RefNotFound(f"{commit}: {err.strip()}")
+        seen, order = set(), []
+        for p in out.decode("utf-8", "replace").split("\0"):
+            p = p.strip("\n")
+            if p and p not in seen:
+                seen.add(p)
+                order.append(p)
+        return order
+
     def merge_base(self, a: str, b: str):
         """The branch point of two commits/refs, or None."""
         rc, out, _ = self._run("merge-base", a, b)

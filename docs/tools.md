@@ -14,7 +14,7 @@ Tool names are `<family>_<verb>` (an act) or `<family>_<view>` (a named read). E
 | `seat_announce` | origin | Announces a seat's arrival and returns the deployment's orientation, the canon head, and the seat's perspective tip. |
 | `seat_whoami` | process | Reports how this server process sees the seat: its perspective ref, the tools it may write with, and the process's binding (`mode`, `grain`, `bound_seat`, `source`, `match`). |
 | `seat_list` | replica | Lists every seat that holds a perspective, with `current_with_canon` per seat when the audit log is present. |
-| `seat_state` | replica | Returns one seat's trail and standing: perspective tip, state entries, `ticks` (the state labels the seat declared), `canon_cursor`, `current_with_canon`. |
+| `seat_state` | replica | Returns one seat's trail and standing: perspective tip, state entries, `ticks` (the state labels the seat declared), `last_tick` and `next_tick` (the tick declared most recently, and the number a new state update takes), `state_line` (the line to end a turn with, filled in from the `tick` field), `canon_cursor`, `current_with_canon`. |
 | `canon_state` | replica | Returns the shared canon's tip, sequence number, entries, land history, and `practitioner_attention` (items waiting for the human). |
 | `canon_diff` | origin | Lists what changed in canon since this seat last reconciled: changed entries as pointers, the most recent land narratives in full (`logs_in_full`, default 8), older ones as pointers. |
 | `canon_reconcile` | origin | Self-reports what this seat updated after reading the canon diff, as a state entry on its perspective paired to the canon tip. |
@@ -73,8 +73,10 @@ audit log is present. Use to see who is here and who is current. Class: replica.
 ### `seat_state` — replica
 
 Returns one seat's trail and standing: perspective tip, state entries, `ticks` (the state
-labels the seat declared), `canon_cursor`, `current_with_canon`. Use to read a seat's trail,
-including your own after context loss. Class: replica.
+labels the seat declared), `last_tick` and `next_tick` (the tick declared most recently, and
+the number a new state update takes), `state_line` (the line to end a turn with, filled in
+from the `tick` field), `canon_cursor`, `current_with_canon`. Read it before you declare
+a tick, and to read a seat's trail, including your own after context loss. Class: replica.
 
 **Parameters**
 - `seat` (string, required)
@@ -114,7 +116,11 @@ Required before any write, message, vantage, or proposal; never before a read. C
 Writes one entry to the seat's perspective at `<domain>/<slug>.md`. Never rewrite a path's
 body — refused; revise with a new entry carrying `supersedes`, then re-write the old one
 unchanged with `status='superseded'` and `superseded_by`. `vantage` records what the entry
-was written against, same commit. `tick` (under `state/` only) declares the seat's state label.
+was written against, same commit. `tick` (under `state/` only) declares the seat's state
+label, and the answer carries the `state_line`. A number the seat has declared is refused.
+The next number is the first after the seat's last tick; any other is warned about once
+(refused, with the last and the next) and accepted when the same call is sent again. A tick
+is declared at an entry's first write and never changes after.
 The path decides `type` under `state/`, `argot/` and the orientation folder; elsewhere leave
 it out, or give a type this deployment has. `status` is `active` or `superseded`.
 `copy_from` ('<Source>:<path>', or '<Source>/<Seat>:<path>' for a perspective) copies a living

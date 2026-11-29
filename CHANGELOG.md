@@ -19,6 +19,46 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### A seat's tick: declared once, and the next number is expected
+
+A seat declares its own clock and the server never moves it. Until now the server checked a tick's
+form and nothing else. It now holds a new tick to the seat's own declared trail (the practitioner's
+rulings, 2026-11-28 and 2026-11-29). The conventions' clause 4, "the server surfaces and never
+validates", takes a new edition with the next suite. No call changes its shape.
+
+- **A number the seat has declared is refused.** "::2 is already declared, at state/second.md. A
+  seat never declares a number twice: a correction is declared forward ...". Sending it again
+  frees nothing. This is the one hard rule.
+- **The next number is expected; any other is warned about once.** The next number is the first
+  one after the seat's last tick that it has not declared. Another number is refused the first
+  time, with the last and the next in the refusal: "::5 is not your next number. Your last tick is
+  ::2 (state/second.md), so the next is ::3. Send tick='3'. To declare ::5 on purpose, send the
+  same call again: this warning is given once." The same number sent again is accepted. The server
+  never picks the number.
+- **The warning is a row in the audit log** (`tick_warning`), and the seat's most recent one is
+  what the server remembers. It frees that number against that last tick, and nothing else: a
+  warning about another number, or a new tick in between, and the seat is warned again. A server
+  with no audit log remembers nothing and gives no warning.
+- **"Last" is the tick declared most recently, not the highest.** A seat that declared a wrong
+  number is warned once on the way back, not at every tick after it. After a deliberate step back,
+  the next number follows the step.
+- **A tick belongs to the first write of its entry.** A path written again keeps the tick it has,
+  when the call gives none: a retirement sends the body again, and until now it dropped the number
+  unless the seat sent it too. A call that gives another tick for a written entry, or a first tick
+  for one written without, is refused (the conventions' "no back-fill").
+- **The server reads the `tick` field only.** A label declared in prose is not seen. A seat with no
+  tick in the field has no last and is held to nothing; a seat whose field is behind its prose
+  is warned once. The join still holds a new seat's first tick to 1.
+- **`seat_state` returns the standing:** `last_tick` (the tick and its entry), `next_tick`, and
+  `state_line`, the line a seat ends its turns with, filled in from the field, the perspective's
+  tip and the canon the seat reconciled with. A state update's answer carries the same three.
+  Before a seat's first tick the line is the canon clock alone.
+- **One stored form for a tick:** lower-case hex with no `::` and no leading zero. `0x1a`, `1_0`
+  and a signed number were accepted before and are refused now.
+- A reconcile report never carries a tick. Each refusal is audited with its reason, and a tick
+  that came through after its warning is recorded with the tick it left.
+- New `tick_rule_test.py`; `rules_test.py` checks the rule alone (eighteen rules now).
+
 ### The unstage has an owner
 
 - **A stage records the seat that relayed it.** `proposal_stage` takes an optional `seat`, the
