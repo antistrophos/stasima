@@ -92,7 +92,8 @@ async def main():
 
         # 1. the server names and numbers the narrative
         await ok("proposal_append_entry", "Aria", proposal_id="p-a", domain="practice", slug="a", body="aria's entry")
-        await ok("proposal_append_entry", "Aria", proposal_id="p-a", domain="practice", slug="seed", body="seed, revised by aria")
+        await ok("proposal_append_entry", "Aria", proposal_id="p-a", domain="practice", slug="seed-a",
+                 body="the seed, aria's edition", retires=["practice/seed.md"])
         w = await narrative("Aria", "p-a", "The story of p-a.")
         assert w["path"] == "meta/log/1.md" and w["seq"] == "1" and "note" not in w, w
         env, body = entry_store.read(store, prop("p-a"), "meta/log/1.md")
@@ -112,7 +113,8 @@ async def main():
         print("2. a proposal holds one narrative: appending it again replaces it")
 
         # 3. the bids, shown
-        await ok("proposal_append_entry", "Bram", proposal_id="p-o", domain="practice", slug="seed", body="seed, revised by bram")
+        await ok("proposal_append_entry", "Bram", proposal_id="p-o", domain="practice", slug="seed-o",
+                 body="the seed, bram's edition", retires=["practice/seed.md"])
         await narrative("Bram", "p-o", "The story of p-o.")
         await ok("proposal_append_entry", "Aria", proposal_id="p-c", domain="practice", slug="c", body="no narrative yet")
         pl = await ok("proposal_list")
@@ -149,10 +151,10 @@ async def main():
         assert since["canon_now"] == {"seq": "1", "oid": landed["landed"]}, since["canon_now"]
         assert since["lands"] == [{"seq": "1", "oid": landed["landed"], "log": "meta/log/1.md", "title": "1",
                                    "creator_reconcile": f"Bram:{report['path']}"}], since["lands"]
-        assert sorted(since["changed_in_canon"]) == ["practice/a.md", "practice/seed.md"], since
-        assert since["changed_in_canon_count"] == 2 and since["also_in_this_proposal"] == [], since
+        assert sorted(since["changed_in_canon"]) == ["practice/a.md", "practice/seed-a.md", "practice/seed.md"], since
+        assert since["changed_in_canon_count"] == 3 and since["also_in_this_proposal"] == [], since
         assert "proposal_rebid('p-b', note)" in since["then"], since["then"]
-        po = await ok("proposal_preview", proposal_id="p-o")              # this one touches what landed
+        po = await ok("proposal_preview", proposal_id="p-o")              # this one retires what the land retired
         assert po["since_bid"]["also_in_this_proposal"] == ["practice/seed.md"], po["since_bid"]
         print("5. the preview of a stale bid lists each land since, the creator's reconcile report, and the overlap")
 

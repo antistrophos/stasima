@@ -259,9 +259,9 @@ real_diff, real_describe, real_stderr = store.changed_paths, store._commit_resul
 
 
 def strict_fails(a, b, strict=False):
-    if strict:
+    if strict and a.endswith("^1"):                      # the index step's diff, after the merge
         raise RuntimeError("git could not make the diff")
-    return real_diff(a, b)
+    return real_diff(a, b, strict=strict)                # the land rules ask strictly too, before it
 
 
 described = []

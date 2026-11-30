@@ -392,6 +392,24 @@ class Rules:
             raise Denied("a proposal's log entry retires nothing: a land's account is never superseded. "
                          "Give `retires` on the entry that takes the old entry's place.")
 
+    # ---------------------------------------------------------------- where a proposal may write
+    def check_proposal_path(self, actor, proposal_id, path, canon_holds):
+        """A land changes nothing at a path canon holds, except to retire it (land rule B), so an
+        append there is refused where the seat can still fix it, and not at the stage. And a
+        proposal holds no entry under messages/ or vantages/: those belong to a perspective."""
+        if path.startswith(("messages/", "vantages/")):
+            self.es.log(actor, "proposal_append_entry", target_ref=PROP + proposal_id, target_path=path,
+                        outcome="denied", detail={"reason": "a proposal holds no message or vantage"})
+            raise Denied(f"a proposal holds no entry under messages/ or vantages/ (got {path}): a message and a "
+                         f"vantage belong to a seat's perspective, and a land never adds one. Write it with "
+                         f"message_send or vantage_write, or choose another domain.")
+        if canon_holds:
+            self.es.log(actor, "proposal_append_entry", target_ref=PROP + proposal_id, target_path=path,
+                        outcome="denied", detail={"reason": "canon holds the path"})
+            raise Denied(f"canon holds {path}, and a land changes nothing at a path canon holds. To revise the "
+                         f"entry, append its new edition at a new path with retires=['{path}']: one append "
+                         f"writes the new entry and retires the old one. Nothing was written.")
+
     # ---------------------------------------------------------------- a proposal is a bid for one number
     def check_bid_current(self, actor, proposal_id, held_seq, next_seq):
         """Before a proposal's narrative is written again. The narrative is the proposal's bid for

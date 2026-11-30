@@ -64,6 +64,9 @@ class MergeSummary:
     added: list = field(default_factory=list)
     removed: list = field(default_factory=list)
     modified: list = field(default_factory=list)
+    # the tree the land would make, when the merge is clean ('' when it conflicts): the land rules
+    # read it, at a preview as at a stage, with no candidate commit made for a preview
+    tree: str = ""
 
 
 @dataclass(frozen=True)
@@ -425,6 +428,11 @@ class LocalCapStore:
                 order.append(p)
         return order
 
+    def first_parent(self, oid: str):
+        """A commit's first parent, or None: for a merge candidate, the canon it was prepared on."""
+        rc, out, _ = self._run("rev-parse", "--verify", "--quiet", f"{oid}^1")
+        return out.decode().strip() if rc == 0 else None
+
     def merge_base(self, a: str, b: str):
         """The branch point of two commits/refs, or None."""
         rc, out, _ = self._run("merge-base", a, b)
@@ -544,8 +552,10 @@ class LocalCapStore:
         lines = text.splitlines()
         conflicts = [l for l in lines[1:] if l.strip()] if rc == 1 else []
         added = removed = modified = []
+        tree = ""
         if rc == 0 and lines:
-            added, removed, modified = self._diff_status(into_tip, lines[0].strip())
+            tree = lines[0].strip()
+            added, removed, modified = self._diff_status(into_tip, tree)
         elif rc == 1:
             # a conflicted preview must not hide the delta: report the PROPOSAL'S OWN changes since
             # its branch point (a canon-relative diff is undefined until the conflicts resolve)
@@ -554,7 +564,8 @@ class LocalCapStore:
                 added, removed, modified = self._diff_status(base, prop_tip)
         authors = sorted(set(self._git("log", "--format=%an", f"{into_tip}..{prop_tip}").decode().split()) - {""})
         return MergeSummary(changed_paths=sorted(added + removed + modified), conflicts=conflicts,
-                            authoring_instances=authors, added=added, removed=removed, modified=modified)
+                            authoring_instances=authors, added=added, removed=removed, modified=modified,
+                            tree=tree)
 
     # ---- trailer / result helpers ----
     def _trailer(self, commit: Oid, key: str) -> Optional[str]:
@@ -719,7 +730,8 @@ class LocalCapStore:
         # NOTE: `cand` is durable but unreferenced — nothing points at it until land_merge.
         return MergePreparation(cand, into, proposal_ref,
                                 MergeSummary(sorted(added + modified), [], authors,
-                                             added=added, removed=removed, modified=modified))
+                                             added=added, removed=removed, modified=modified,
+                                             tree=merged_tree))
 
     def land_merge(self, prepared: MergePreparation, approval: Approval) -> CommitResult:
         if approval.candidate_oid != prepared.candidate_oid:

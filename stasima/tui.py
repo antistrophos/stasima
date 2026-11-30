@@ -124,6 +124,13 @@ def _print_preview(pid, pv):
         print(YELLOW(f"  ~ {m}"))
     for r in pv["removes"]:
         print(RED(f"  - {r}"))
+    for r in pv.get("retires") or []:
+        names = f"{r.get('author') or 'author unknown'}'s entry; proposed by {r.get('proposed_by') or 'unknown'}"
+        print(YELLOW(f"  retires {r['path']}, superseded by {r['superseded_by']}  ({names})"))
+    for e in pv.get("open_supersedes") or []:
+        print(YELLOW(f"  {e['entry']} supersedes {e['supersedes']}, which is not here — permanent once landed"))
+    for why in pv.get("would_refuse") or []:
+        print(RED(f"  ✗ {why}"))
     if not (pv["adds"] or pv["modifies"] or pv["removes"]):
         print(DIM("  (no changes — already in canon, or empty)"))
     log = GREEN("✓ one") if pv["log_entry_ok"] else RED(f"✗ {len(pv['log_entries'])}")
@@ -207,6 +214,8 @@ def _proposals(config):
     if not pv["log_entry_ok"]:
         print(YELLOW("\nNot landable yet: a proposal needs exactly one meta/log/<seq> entry. "
                      "Land will refuse until it does.")); return
+    if pv.get("would_refuse"):
+        print(RED("\nNot landable: the land rules refuse it (above). Its seat repairs the proposal first.")); return
 
     # console channel: presence (you, here) + a deliberate confirmation. Not a y/N — typing the id
     # is the fat-finger guard appropriate to stamping canon.

@@ -179,6 +179,11 @@ def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:
     """A proposal lands with its story attached: exactly one new log entry under meta/log/, whose
     seq (hex front-matter, matching the filename) is canon's seq + 1. Raises ValueError otherwise."""
     base = store.resolve_ref(prepared.into)
+    # First: is this candidate made on the canon that stands now? Every check below reads the
+    # candidate against canon's tip, and against another canon each would report something else.
+    if store.first_parent(prepared.candidate_oid) != base:
+        raise ValueError("canon moved since this land was prepared, so what was reviewed is not what would "
+                         "land. Unstage it and stage again; a stale bid is offered again first (proposal_rebid).")
     # Diff the MERGE CANDIDATE against canon — the same tree proposal_preview reads. A raw
     # canon-vs-proposal-tip diff is bidirectional: when canon advances mid-review, canon's own
     # newer logs (absent from the earlier-branched proposal) read as "changed", and the count
@@ -221,7 +226,169 @@ def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:
             f"has no state tag, so canon's seq is one behind. The practitioner sets the tag "
             f"(OPERATIONS.md, Troubleshooting: a land prints a warning); then this proposal's creator "
             f"offers it again (proposal_rebid).")
+    # The pair and the held path: rules A and B, on the tree this land would make. Both ways to
+    # land come through here, at a stage before a code is used and again inside the land.
+    found = land_rules(store, base, prepared.candidate_oid)
+    if found["refusals"]:
+        raise ValueError("this land is refused: " + " | ".join(found["refusals"]))
     return seq
+
+
+def _md(path) -> str:
+    path = str(path or "").strip()
+    return path if path.endswith(".md") else path + ".md"
+
+
+def _edges(envelope, field) -> list:
+    """An envelope's `supersedes` or `superseded_by` as stored paths (with `.md`)."""
+    value = envelope.get(field)
+    value = value if isinstance(value, list) else [value] if value else []
+    return [_md(p) for p in value if str(p or "").strip()]
+
+
+def land_rules(store, base: str, tree: str) -> dict:
+    """The two land rules, read on the tree a land would make (`tree`: the merge candidate, or the
+    merged tree of a preview) against canon at `base`. The practitioner's rule (2026-11-21, taken
+    as designed 2026-11-28): an entry is retired in the same land as its successor.
+
+    Rule A, the pair, in both directions, for every edge that touches a path the land adds or changes:
+      1. a `supersedes` edge between two entries the tree holds is answered: the old entry is
+         `superseded`, and its `superseded_by` holds exactly one path, the new entry's;
+      2. an entry this land makes `superseded` holds exactly one path in `superseded_by`, an entry
+         in the tree whose `supersedes` names it;
+      3. from that entry, following `superseded_by` reaches an entry that is not `superseded`, and
+         meets no path twice;
+      4. no entry names its own path in `supersedes` or `superseded_by`.
+    Rule B, nothing else changes: a path canon holds is the same, byte for byte, in the tree,
+    except that an entry canon holds as not `superseded` may be retired (`entry_store.is_retirement`:
+    two envelope lines). An entry canon holds as `superseded` never changes again.
+    A land adds no path under messages/ or vantages/: those belong to a perspective, where a
+    `supersedes` means something else.
+
+    Returns `refusals` (each with its fix; empty when the land may go on), `retires` (each
+    retirement the land makes, as path and successor), and `open_supersedes` (each `supersedes`
+    edge the land adds to a path the tree does not hold: outside rule A, and permanent once landed,
+    so the previews show it). A path that cannot be read is a refusal."""
+    refusals, retires, open_edges = [], [], []
+
+    def text_at(commit, path):
+        try:
+            return store.read_blob_at(commit, path).decode("utf-8")
+        except (PathNotFound, RefNotFound):
+            return None
+        except UnicodeDecodeError:
+            refusals.append(f"{path} holds a byte that is not UTF-8, so the land rules cannot read it.")
+            return None
+
+    held = set(store.list_paths(tree))
+    touched = [p for p in store.changed_paths(base, tree, strict=True) if p in held]
+    envelopes = {}
+
+    def envelope(path):
+        if path not in envelopes:
+            text = text_at(tree, path) if path in held else None
+            envelopes[path] = entry_store.parse_text(text)[0] if text is not None else None
+        return envelopes[path]
+
+    # ---- rule B, and the two prefixes a land never adds
+    newly_retired = []
+    for path in touched:
+        before = text_at(base, path)
+        if before is None:
+            if path.startswith(("messages/", "vantages/")):
+                refusals.append(f"{path}: a land adds no entry under messages/ or vantages/. Retract it "
+                                f"(proposal_retract_path).")
+            continue
+        after = text_at(tree, path)
+        if after is None or after == before:
+            continue
+        if entry_store.parse_text(before)[0].get("status") == "superseded":
+            refusals.append(f"{path} is retired in canon, and a retired entry never changes again. Retract the "
+                            f"change (proposal_retract_path).")
+        elif entry_store.is_retirement(before, after):
+            newly_retired.append(path)
+            retires.append({"path": path, "superseded_by": _edges(envelope(path), "superseded_by")[0]})
+        else:
+            refusals.append(f"canon holds {path}, and this land would change it. A land changes nothing at a path "
+                            f"canon holds, except to retire it by two envelope lines. Retract the change "
+                            f"(proposal_retract_path); to retire the entry, append its successor with "
+                            f"retires=['{path}'].")
+
+    # ---- rule A
+    entries = [p for p in held if p.endswith(".md") and not p.startswith(LOG_DIR)]
+    added = {p for p in touched if text_at(base, p) is None}
+    for path in added:                                    # an entry added already superseded is a retirement too
+        if path.endswith(".md") and (envelope(path) or {}).get("status") == "superseded":
+            newly_retired.append(path)
+    touched_set = set(touched)
+    for new in entries:
+        env = envelope(new)
+        if env is None:
+            continue
+        olds = _edges(env, "supersedes")
+        if new in touched_set and (new in olds or new in _edges(env, "superseded_by")):
+            refusals.append(f"{new} names itself in `supersedes` or `superseded_by` (clause 4). Write it again "
+                            f"without that path.")
+        for old in olds:
+            if old == new or not (new in touched_set or old in touched_set):
+                continue
+            if old not in held:
+                if new in added:
+                    open_edges.append({"entry": new, "supersedes": old})
+                continue
+            old_env = envelope(old) or {}
+            by = _edges(old_env, "superseded_by")
+            if old_env.get("status") != "superseded" or by != [new]:
+                state = (f"it is retired in favour of {', '.join(by)}" if old_env.get("status") == "superseded"
+                         else "it is not retired")
+                refusals.append(f"{new} supersedes {old}, and {old} is not retired in its favour: {state} "
+                                f"(clause 1). An entry is retired in the same land as its successor: append "
+                                f"{new} with retires=['{old}'], or name the old entry's living successor, or "
+                                f"retract {new}.")
+    for old in newly_retired:
+        by = _edges(envelope(old) or {}, "superseded_by")
+        if len(by) != 1 or by[0] not in held or old not in _edges(envelope(by[0]) or {}, "supersedes"):
+            refusals.append(f"{old} would be retired, and its `superseded_by` ({', '.join(by) or 'empty'}) is not "
+                            f"one entry in this land whose `supersedes` names it (clause 2). Retire it with "
+                            f"`retires` on its true successor.")
+            continue
+        seen, at = {old}, by[0]
+        while True:
+            env = envelope(at) or {}
+            if env.get("status") != "superseded":
+                break
+            nxt = _edges(env, "superseded_by")
+            if len(nxt) != 1 or nxt[0] in seen or nxt[0] not in held:
+                refusals.append(f"{old} would be retired, and following `superseded_by` from it does not reach a "
+                                f"living entry (clause 3): it stops at {at}. Retire it in favour of an entry "
+                                f"that is not itself superseded.")
+                break
+            seen.add(at)
+            at = nxt[0]
+    return {"refusals": refusals, "retires": retires, "open_supersedes": open_edges}
+
+
+def land_rules_report(store, proposal_ref: str, summary) -> dict:
+    """What a preview shows of the land rules, for a seat and for the practitioner at the console:
+    `would_refuse` (the rules' refusals, each with its fix), `retires` (each retirement, with the
+    retired entry's author and the seat that proposes it, so both names are in front of the
+    practitioner), and `open_supersedes`. When the merge conflicts the rules are not run: there
+    is no tree to read, and the conflict is the thing to repair first."""
+    canon_tip = store.resolve_ref(store.canon_ref)
+    if summary.conflicts or not summary.tree or canon_tip is None:
+        return {}
+    found = land_rules(store, canon_tip, summary.tree)
+    for item in found["retires"]:
+        try:
+            envelope, _ = entry_store.read_at(store, canon_tip, item["path"])
+            held = store.history(store.canon_ref, item["path"])
+            item["author"] = envelope.get("origin_author") or (held[-1]["author"] if held else "")
+            offered = store.history(proposal_ref, item["path"])
+            item["proposed_by"] = offered[0]["author"] if offered else ""
+        except Exception:                                 # noqa: BLE001 — a name that cannot be read is left out
+            pass
+    return {"would_refuse": found["refusals"], "retires": found["retires"],
+            "open_supersedes": found["open_supersedes"]}
 
 
 def index_land(store, index, embedder, landed_oid: str, failed: list | None = None) -> int:
