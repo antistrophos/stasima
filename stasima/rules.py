@@ -159,9 +159,9 @@ class Rules:
             if old_body.strip() != new_body.strip():
                 self.es.log(actor, "entry_write", target_path=path, outcome="denied",
                             detail={"reason": "body immutable; supersede to a new slug"})
-                raise Denied(f"{path} exists and an entry's body never changes — write a new slug that "
-                         f"carries supersedes=['{path}'], then re-write {path} unchanged with "
-                         f"status='superseded' and superseded_by=[<the new path>]")
+                raise Denied(f"{path} exists and an entry's body never changes. To revise it, write the new "
+                             f"edition at a new slug with retires=['{path}']: one write makes the new entry "
+                             f"and retires this one. Nothing was written.")
 
     # ---------------------------------------------------------------- one write supersedes whole
     @staticmethod
@@ -654,8 +654,8 @@ class Rules:
         only `superseded` to its successor, so any other word hid an entry from both."""
         if status not in self.STATUSES:
             raise Denied(f"status must be 'active' or 'superseded', got {status!r}. To retire an entry, write "
-                         f"its successor with supersedes=[<old path>], then write the old path again, "
-                         f"unchanged, with status='superseded' and superseded_by=[<new path>].")
+                         f"its successor with retires=[<old path>]: the server sets the old entry's status. "
+                         f"Leave `status` out.")
 
     # ---------------------------------------------------------------- the seat that relays a stage
     CODE_SPENT = ("The practitioner's code is spent: a code is good for one call. Tell them; a new "

@@ -124,6 +124,8 @@ and vantage in one operation".
 - Refused in form: the entry's own path, a path under `messages/` or `vantages/`, a path that holds
   a comma, a bracket or `---`, and `retires` on a proposal's narrative.
 - The two-write form still works. The next change makes a land refuse it.
+- **The refusals name `retires`.** A changed body at a written path, and a `status` that is not one of
+  the two, were refused with the two-write form as the fix. Both now give `retires`.
 - New `retires_test.py`; `rules_test.py` checks the rules alone (twenty now).
 
 ### A proposal is a bid for one number
