@@ -19,6 +19,24 @@
   and a vantage, for a scratch server. It never frees a proposal.
 - New `reconcile_gate_test.py`; `rules_test.py` checks the rule alone.
 
+### `seat_announce` points at the suite in canon
+
+A seat whose client loaded no skill for a deployment had the tools and no order of work. Canon
+holds the suite the skill is generated from. The practitioner (2026-11-28): "we can point at home
+canon for default skill if otherwise not indicated".
+
+- **`seat_announce` returns `suite`:** the suite's `name`, its `manifest` (under `meta/suites/`),
+  `start` (the living edition of its skill entry), its living `files` (under
+  `technical/suites/<name>/`), and a `note` that says to read `start` when no skill is loaded, and
+  that a loaded skill naming another suite teaches another contract.
+- **The suite is the one that entered canon last.** Suites succeed and do not supersede, so an
+  earlier suite's manifest stays living; the order in which the suites first landed tells them
+  apart. A later edition of an older suite's manifest does not make that suite the newest.
+- **`suite`** (config) names the suite when that is not the one meant. A name canon holds no living
+  manifest for is said in the answer.
+- A canon with no manifest gives no pointer.
+- New `arrival_pointer_test.py`.
+
 ### `canon_diff` shows a retirement as one line
 
 `canon_diff` returned every changed entry as a pointer, a retired one among them, so a returning

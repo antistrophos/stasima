@@ -103,6 +103,12 @@ http_port  = 8787
 # state/, argot/, meta/log/ and the orientation folder.
 # entry_types = ["apo"]
 
+# The suite this deployment works by. `seat_announce` points an arriving seat at its manifest and
+# its files in canon (meta/suites/<name>.md, technical/suites/<name>/), so a seat whose client
+# loaded no skill can read the order of work from canon itself. Leave it out and the server takes
+# the suite that entered canon last; name one here when that is not the one you mean.
+# suite = "eurotas"
+
 # Per-git-op timeout (s). A local git op is sub-second; a hang means contention, and this bounds it
 # so it fails LOUD instead of hanging forever. 0 = auto: 2s stdio / 20s http. Raise for a huge corpus.
 # The FIRST git op of each server process gets a one-time grace window (cold start: Windows scanning

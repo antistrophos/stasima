@@ -123,7 +123,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                  orientation_text: str = None, orientation_base: str = "technical/orientation",
                  seq_origin: int = CHAT_ERA_FREEZE, deployment_name: str = "",
                  pull_logs_in_full: int = 8, join_gate: bool = True, reconcile_gate: bool = True,
-                 entry_types=(),
+                 entry_types=(), suite: str = "",
                  copy_sources: dict | None = None, guard=None, relay_seat=None) -> Stacks:
     """Assemble the back end over its components. The body below is the operational law of the
     practice — every helper and every op, registered by name as it is defined.
@@ -510,6 +510,54 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         # a relay closed by wrong codes waits for the practitioner too: one more item, until they open it
         return waiting + (1 if guard is not None and guard.closed() else 0)
 
+    def _suite_name(stem):
+        # an edition's name without its number: 'aous-v2' is the suite 'aous', 'skill-v2' the file 'skill'
+        head, sep, tail = stem.rpartition("-v")
+        return head if sep and tail.isdigit() else stem
+
+    def _suite_pointer():
+        """Where this deployment's order of work is written in canon, for a seat whose client
+        loaded no skill for it (the practitioner, 2026-11-28: "point at home canon for default
+        skill if otherwise not indicated"). The suite is the one the deployment names (config
+        `suite`), or else the one that entered canon last: suites succeed and do not supersede,
+        so an earlier suite's manifest stays living, and the order in which the suites first
+        landed is what tells them apart. A later edition of an older suite's manifest does not
+        make that suite the newest. None when canon holds no manifest and none is named."""
+        tip = store.resolve_ref(store.canon_ref)
+        if tip is None:
+            return None
+        base = "meta/suites/"
+        order, living = [], {}                    # suites in the order they entered canon; each one's living manifest
+        for p in store.added_paths(tip, base):
+            if not p.endswith(".md"):
+                continue
+            name = _suite_name(p[len(base):-3])
+            if name not in order:
+                order.append(name)
+            blob = _blob_at(tip, p)
+            if blob is not None and entry_store.parse(blob)[0].get("status") != "superseded":
+                living[name] = p                  # the last one added that is not superseded
+        name = suite or (order[-1] if order else "")
+        if not name:
+            return None
+        if name not in living:
+            return {"name": name, "manifest": None, "start": None, "files": [],
+                    "note": (f"This deployment names the suite '{name}', and canon holds no living manifest for "
+                             f"it under {base}. Tell the practitioner.")}
+        folder = f"technical/suites/{name}/"
+        files = []
+        for p in store.list_paths(store.canon_ref, folder):
+            blob = _blob_at(tip, p)
+            if blob is not None and entry_store.parse(blob)[0].get("status") != "superseded":
+                files.append(p)
+        start = next((p for p in files if _suite_name(p[len(folder):-3]) == "skill"), None)
+        return {"name": name, "manifest": living[name], "start": start, "files": files,
+                "note": (f"This deployment works by the {name} suite, and canon holds it. If your client loaded "
+                         f"no skill for this deployment, read `start` with entry_read(ref='canon', path=...), "
+                         f"then each other file before the act it governs; the manifest says what each is for. "
+                         f"If the skill you loaded names another suite, it teaches another contract: work by "
+                         f"this one here.")}
+
     def _orientation():
         # static override if provided (e.g. tests); otherwise render machinery + practice slots from canon
         return orientation_text if orientation_text else build_orientation(
@@ -521,7 +569,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         """Announces a seat's arrival and returns the deployment's orientation, the canon head, and
         the seat's perspective tip. Call first in every session. `seat` is the seat's reserved name,
         held as one exact string; a casing drift forks a second seat. `joined` says whether the seat
-        has written its ::1; if not, `note` carries the join call. Class: origin."""
+        has written its ::1; if not, `note` carries the join call. `suite` names the suite this
+        deployment works by and where canon holds it: read `start` there if your client loaded no
+        skill for this deployment. Class: origin."""
         seat = principal.name   # the desk resolved WHO; the record carries the name
         home = deployment_name or "Stasima"
         out = {"welcome": f"Welcome to {home}, {seat}.", "orientation": _orientation(),
@@ -529,6 +579,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                "your_perspective_tip": store.resolve_ref(persp_ref(seat)),
                "practitioner_attention": _attention()}
         out["joined"] = _joined(seat)
+        pointer = _suite_pointer()
+        if pointer:
+            out["suite"] = pointer
         if join_gate and not out["joined"]:
             out["note"] = (f"no state label yet: your first write is your ::1 state update. Reconcile "
                            f"(canon_diff, then canon_reconcile), then write it: {JOIN_CALL.format(seat=seat)}. "
