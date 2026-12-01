@@ -38,7 +38,7 @@ from . import entry_store                                # the one module that k
 from .rules import Rules, JOIN_CALL                      # what a call must pass before storage
 from .orientation import build_orientation               # practice-agnostic machinery + practice slots
 from .canon import (LOG_DIR, STATE_TAGS, CHAT_ERA_FREEZE, canon_seq, seq_display, proposal_statuses,
-                    close_proposal, land_rules_report)
+                    close_proposal, land_rules_report, land_check)
 from .provenance import CopySources, last_address, source_name   # copy_from: a body read from another canon
 from .guard import CodeGuard                             # one call for each code; a limit on wrong codes
 
@@ -1106,6 +1106,11 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         retirement with both names; `open_supersedes` lists each `supersedes` edge to a path that is
         not there, which is permanent once landed. These three are absent when the merge conflicts. If `removes` is
         non-empty, re-author before asking to land — a land that removes a canon path is refused.
+        This is also the look before the first code. `stage_would_refuse` lists every reason a stage
+        would be refused now; when it is empty, a stage needs only a right code. `tree` names
+        exactly what a land would hold as the proposal stands: give it to `proposal_stage`, and
+        the stage freezes what was looked at and nothing else. Look before any code is offered: a
+        stage spends its code whatever it answers.
         Class: replica."""
         summary = store.preview_merge(prop_ref(proposal_id))
         pref = prop_ref(proposal_id)
@@ -1141,6 +1146,30 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                "unresolved_supersedes": unresolved["supersedes"]}
         out.update(_bid_report(proposal_id, since=True))
         out.update(land_rules_report(store, pref, summary))
+        # The look with the outer door open (the practitioner, 2026-11-30): what a stage would be
+        # refused for, from the stage's own check, so a code is offered only for a door that will
+        # close; and the name of what sits there, which binds the stage to this look.
+        why = []
+        if airlock is not None and airlock.state(proposal_id)["state"] == "staged":
+            why.append(f"{proposal_id} is staged already. A second stage is refused; the practitioner "
+                       f"lands it, or the seat that relayed it unstages it (proposal_unstage).")
+        if conflicted:
+            why.append(f"{proposal_id} conflicts with canon ({', '.join(summary.conflicts)}). Its creator "
+                       f"repairs the proposal first.")
+        elif summary.removed:
+            why.append(f"landing {proposal_id} would remove canon path(s) {summary.removed}, and canon is "
+                       f"append-only. Its creator authors the proposal again so that it keeps them.")
+        elif summary.tree:
+            try:
+                land_check(store, store.resolve_ref(store.canon_ref), summary.tree, seq_origin)
+            except ValueError as e:
+                why.append(str(e))
+        if guard is not None and guard.closed():
+            why.append("The relay is closed at this canon clock by wrong codes, and no code is checked. Only "
+                       "the practitioner opens it, at the console: a land there, or `stasima-admin guard --clear`.")
+        out["stage_would_refuse"] = why
+        if summary.tree:
+            out["tree"] = summary.tree
         return out
 
     @op("process")
@@ -1637,10 +1666,13 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 return out
 
             @op("relay")
-            def proposal_stage(proposal_id: str, code: str, seat: str = "") -> dict:
+            def proposal_stage(proposal_id: str, code: str, seat: str = "", tree: str = "") -> dict:
                 """Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
                 land, starts the review clock, and returns the staged oid, changed paths, and log seq
-                (with `offered_again`, its creator's note, when the bid was offered again). The answer
+                (with `offered_again`, its creator's note, when the bid was offered again). Look first:
+                read `proposal_preview` to the practitioner before any code is offered, and give its
+                `tree` here. The stage then freezes exactly what was looked at, and is refused if the
+                proposal or canon changed since; the answer's `tree` is what was frozen. The answer
                 also says what was frozen, in the lines `proposal_preview` gives: `adds`, `modifies`,
                 `attributions`, `retires` (each retirement with both names) and `open_supersedes`
                 (permanent once landed). Read every line back to the practitioner from this one
@@ -1655,7 +1687,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 Class: relay."""
                 def act():
                     rules.check_relaying_seat(seat)
-                    out = airlock.stage(proposal_id, code, relayed_by=seat)
+                    out = airlock.stage(proposal_id, code, relayed_by=seat, tree=tree)
                     # What was frozen, in the preview's own lines (the practitioner, 2026-11-30): the
                     # seat reads back from this one answer, and a second call cannot be forgotten.
                     # The proposal is frozen now, so this is the staged tree; if canon moves before

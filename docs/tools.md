@@ -372,6 +372,11 @@ its successor; a land changes nothing else at a path canon holds); `retires` lis
 retirement with both names; `open_supersedes` lists each `supersedes` edge to a path that is
 not there, which is permanent once landed. These three are absent when the merge conflicts. If `removes` is
 non-empty, re-author before asking to land — a land that removes a canon path is refused.
+This is also the look before the first code. `stage_would_refuse` lists every reason a stage
+would be refused now; when it is empty, a stage needs only a right code. `tree` names
+exactly what a land would hold as the proposal stands: give it to `proposal_stage`, and
+the stage freezes what was looked at and nothing else. Look before any code is offered: a
+stage spends its code whatever it answers.
 Class: replica.
 
 **Parameters**
@@ -402,7 +407,10 @@ Class: origin.
 
 Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
 land, starts the review clock, and returns the staged oid, changed paths, and log seq
-(with `offered_again`, its creator's note, when the bid was offered again). The answer
+(with `offered_again`, its creator's note, when the bid was offered again). Look first:
+read `proposal_preview` to the practitioner before any code is offered, and give its
+`tree` here. The stage then freezes exactly what was looked at, and is refused if the
+proposal or canon changed since; the answer's `tree` is what was frozen. The answer
 also says what was frozen, in the lines `proposal_preview` gives: `adds`, `modifies`,
 `attributions`, `retires` (each retirement with both names) and `open_supersedes`
 (permanent once landed). Read every line back to the practitioner from this one
@@ -420,6 +428,7 @@ Class: relay.
 - `proposal_id` (string, required)
 - `code` (string, required)
 - `seat` (string, default `''`)
+- `tree` (string, default `''`)
 
 ### `proposal_land` — relay
 

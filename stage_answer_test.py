@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """
-The stage answers with what it froze.
+The look before the first code, and the stage that answers with what it froze.
 
 The practitioner's rulings (2026-11-30): the seat that relays a stage reads back the same lines the
 console's preview shows, in full, and it reads them from the stage's own answer, not from a second
 call. So `proposal_stage` returns `adds`, `modifies`, `attributions`, `retires` (each retirement
 with who wrote the entry and who proposes to retire it) and `open_supersedes`, as `proposal_preview`
 gives them for the proposal it has just frozen.
+
+The look (the practitioner's design, 2026-11-30): the proposal is viewed as it sits in the airlock
+with the outer door still open, with no code. `proposal_preview` is that look. It says every reason
+a stage would be refused now (`stage_would_refuse`), from the stage's own check, and it names what
+sits there (`tree`). Given `tree`, the stage freezes exactly what was looked at and is refused when
+the proposal or canon changed since. `tree` is optional for now.
 """
 import os
 import subprocess as sp
@@ -84,7 +90,10 @@ async def main():
                    body="the other story", op_id="u2")
 
         seen = await call("proposal_preview", proposal_id="p-t")
+        assert seen["stage_would_refuse"] == [] and len(seen["tree"]) == 40, (seen["stage_would_refuse"], seen.get("tree"))
         st = await call("proposal_stage", proposal_id="p-t", code=code(), seat="Bram")
+        assert st["tree"] == seen["tree"], "the stage says what it froze, and it is what the look named"
+        assert audit.events(op="airlock_stage")[-1]["detail"]["looked"] is False, "no tree was given: as before"
         assert len(st["staged_oid"]) == 40 and st["relayed_by"] == "Bram" and st["changed_paths"], st
         for name in LINES:
             assert st[name] == seen[name], (name, st[name], seen[name])
@@ -104,7 +113,55 @@ async def main():
         assert "practice/u.md" in st["adds"], st["adds"]
         print("2. a plain proposal: every line is there, and the ones with nothing to say are empty")
 
-    print("\nOK -- the stage answers with what it froze, in the preview's own lines.")
+        # ---- 3. the stage bound to a look: it freezes what was looked at, or nothing
+        await call("proposal_append_entry", seat="Bram", proposal_id="p-v", domain="practice", slug="v",
+                   body="v body", op_id="v1")
+        await call("proposal_append_entry", seat="Bram", proposal_id="p-v", domain="meta/log", slug="",
+                   body="a third story", op_id="v2")
+        look = await call("proposal_preview", proposal_id="p-v")
+        assert look["stage_would_refuse"] == [] and len(look["tree"]) == 40, look
+        assert (await call("proposal_preview", proposal_id="p-v"))["tree"] == look["tree"], \
+            "the same contents give the same value"
+        assert airlock.state("p-v")["state"] == "open", "a look freezes nothing"
+        await call("proposal_append_entry", seat="Bram", proposal_id="p-v", domain="practice", slug="v2",
+                   body="written after the look", op_id="v3")
+        clock.advance(31)
+        c = code()
+        r = await client.call_tool("proposal_stage", {"proposal_id": "p-v", "code": c, "seat": "Bram",
+                                                     "tree": look["tree"]})
+        said = err_text(r)
+        assert is_err(r) and "is not what was looked at" in said and "Nothing was staged" in said, said
+        assert look["tree"][:12] in said and "Look again (proposal_preview)" in said, said
+        assert airlock.state("p-v")["state"] == "open"
+        again = await call("proposal_preview", proposal_id="p-v")
+        assert again["tree"] != look["tree"] and again["stage_would_refuse"] == [], again
+        r = await client.call_tool("proposal_stage", {"proposal_id": "p-v", "code": c, "seat": "Bram",
+                                                     "tree": again["tree"]})
+        assert is_err(r) and "a code is good for one call" in err_text(r), ("the refused stage spent its code", err_text(r))
+        clock.advance(31)
+        st = await call("proposal_stage", proposal_id="p-v", code=code(), seat="Bram", tree=again["tree"])
+        assert st["tree"] == again["tree"] and "practice/v2.md" in st["adds"], st
+        assert audit.events(op="airlock_stage")[-1]["detail"]["looked"] is True
+        after = await call("proposal_preview", proposal_id="p-v")
+        assert len(after["stage_would_refuse"]) == 1 and "is staged already" in after["stage_would_refuse"][0], after
+        print("3. a stage bound to a look freezes what was looked at; a proposal changed since is refused, "
+              "and the look after a stage says it is staged")
+
+        # ---- 4. the look says what the stage would say, in the stage's own words
+        await call("proposal_append_entry", seat="Bram", proposal_id="p-n", domain="practice", slug="n",
+                   body="n body", op_id="n1")                                  # no narrative
+        look = await call("proposal_preview", proposal_id="p-n")
+        assert len(look["stage_would_refuse"]) == 1, look["stage_would_refuse"]
+        why = look["stage_would_refuse"][0]
+        assert "exactly one log entry" in why and "proposal_append_entry(domain='meta/log'" in why, why
+        clock.advance(31)
+        r = await client.call_tool("proposal_stage", {"proposal_id": "p-n", "code": code(), "seat": "Bram",
+                                                     "tree": look["tree"]})
+        assert is_err(r) and why in err_text(r), ("the stage refuses with the sentence the look gave", err_text(r))
+        print("4. the look gives every reason a stage would be refused, as the stage itself words it")
+
+    print("\nOK -- the look names what sits in the airlock and says whether the door would close; "
+          "the stage freezes what was looked at and answers with it.")
 
 
 anyio.run(main)

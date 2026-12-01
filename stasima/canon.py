@@ -184,19 +184,27 @@ def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:
     if store.first_parent(prepared.candidate_oid) != base:
         raise ValueError("canon moved since this land was prepared, so what was reviewed is not what would "
                          "land. Unstage it and stage again; a stale bid is offered again first (proposal_rebid).")
+    return land_check(store, base, prepared.candidate_oid, origin)
+
+
+def land_check(store, base, tree, origin: int = CHAT_ERA_FREEZE) -> str:
+    """The checks a land must pass, on the tree it would make. `tree` is a merge candidate (a
+    stage, a land) or the tree a preview computed with no candidate made. Returns the log entry's
+    seq; raises ValueError with the fix otherwise. One function for the stage and for the look
+    before it (`proposal_preview`'s `stage_would_refuse`), so the two cannot disagree."""
     # Diff the MERGE CANDIDATE against canon — the same tree proposal_preview reads. A raw
     # canon-vs-proposal-tip diff is bidirectional: when canon advances mid-review, canon's own
     # newer logs (absent from the earlier-branched proposal) read as "changed", and the count
     # refuses a log the proposer never touched (::15's recorded defect — predicted by two seats
     # before it fired). The candidate holds exactly what would land; validate that.
-    logs = [p for p in store.changed_paths(base, prepared.candidate_oid) if p.startswith(LOG_DIR)]
+    logs = [p for p in store.changed_paths(base, tree) if p.startswith(LOG_DIR)]
     if len(logs) != 1:
         raise ValueError(
             f"a proposal must contain exactly one log entry under {LOG_DIR} — found {len(logs)} "
             f"({logs or 'none'}); append its narrative with proposal_append_entry(domain='meta/log', "
             f"slug='', body=<the account of this change>), and the server numbers it")
     path = logs[0]
-    env, _ = entry_store.read_at(store, prepared.candidate_oid, path)
+    env, _ = entry_store.read_at(store, tree, path)
     seq = str(env.get("seq", "")).lower()
     try:
         n = int(seq, 16)
@@ -228,7 +236,7 @@ def validate_log_entry(store, prepared, origin: int = CHAT_ERA_FREEZE) -> str:
             f"offers it again (proposal_rebid).")
     # The pair and the held path: rules A and B, on the tree this land would make. Both ways to
     # land come through here, at a stage before a code is used and again inside the land.
-    found = land_rules(store, base, prepared.candidate_oid)
+    found = land_rules(store, base, tree)
     if found["refusals"]:
         raise ValueError("this land is refused: " + " | ".join(found["refusals"]))
     return seq
