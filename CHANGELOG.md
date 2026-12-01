@@ -226,6 +226,32 @@ validates", takes a new edition with the next suite. No call changes its shape.
   there. The practitioner's ruling, 2026-11-29; `binding_test.py` pins the new shape.
 - New `unstage_authority_test.py`; `rules_test.py` checks the name rule alone.
 
+### The look before the first code
+
+The first code froze a proposal the practitioner had not yet been read, and since the code is
+checked first, a stage the server refused spent the code. The practitioner's design (2026-11-30):
+the proposal is looked at as it sits in the airlock with the outer door still open, with no code;
+the first code closes the outer door, and is spent then.
+
+- **`proposal_preview` is the look.** It gains `stage_would_refuse`: every reason a stage would be
+  refused now (the proposal is staged already, it conflicts, it would remove a canon path, its
+  log entry or its bid is wrong, the land rules refuse it, the relay is closed). When the list is
+  empty, a stage needs only a right code. The reasons come from the stage's own check, so the
+  look and the stage cannot disagree.
+- **`tree` binds the look to the stage.** The preview returns `tree`, the name of exactly what a
+  land would hold as the proposal stands; the same contents always give the same value.
+  `proposal_stage` takes it as `tree`, freezes that and nothing else, and is refused when the
+  proposal or canon changed since the look: "what p-7 holds now is not what was looked at". That
+  refusal spends the code, as every stage does.
+- **`tree` is optional for now.** A stage without it works as before. The stage's audit row
+  records `looked`, so the practitioner can see when every seat gives it; it is to be required
+  later.
+- **The look freezes nothing and needs no code.** The proposal can still change while the door is
+  open; the stage freezes it.
+- `proposal_stage` also returns `tree`, what it froze.
+- `stage_answer_test.py` checks the look and the bound stage; `code_guard_test.py` checks that a
+  closed relay is one of the reasons.
+
 ### The stage answers with what it froze
 
 A seat that relayed a stage read back the staged oid, the changed paths and the log number, and had

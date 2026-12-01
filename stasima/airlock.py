@@ -186,20 +186,34 @@ class Airlock:
         return out
 
     # ---- the three ops ----
-    def stage(self, proposal_id, code, relayed_by="") -> dict:
+    def stage(self, proposal_id, code, relayed_by="", tree="") -> dict:
         """Code 1: freeze the proposal, prepare the merge, start the review clock. `relayed_by` is
         the seat that carried the code, when the call named one: the stage records it, and it
-        decides who may unstage (`revert`). The practitioner is still the actor of the stage."""
+        decides who may unstage (`revert`). The practitioner is still the actor of the stage.
+
+        `tree` binds the stage to a look (the practitioner, 2026-11-30): it is the value a preview
+        gave for what the land would hold, and the stage freezes that and nothing else. The same
+        contents always give the same value, so a proposal or a canon that changed since the look
+        gives another, and the stage is refused. Optional for now; the stage records whether it
+        was given (`looked`)."""
         if self.state(proposal_id)["state"] == "staged":
             raise AirlockError(f"{proposal_id} is already staged")
         # prove the proposal stageable BEFORE consuming the code — failures must not burn windows
         prepared = self.store.prepare_merge(self.prop_prefix + proposal_id, self.store.canon_ref)
+        looked = str(tree or "").strip().lower()
+        if looked and looked != prepared.summary.tree:
+            raise AirlockError(f"what {proposal_id} holds now is not what was looked at: the look named tree "
+                               f"{looked[:12]}, and a stage now would freeze {prepared.summary.tree[:12]}. The "
+                               f"proposal or canon changed since the look. Nothing was staged. Look again "
+                               f"(proposal_preview) and read it to the practitioner; a new attempt needs a new "
+                               f"code from them.")
         seq = self.validate_fn(prepared)
         w = self._consume(code, "stage", proposal_id)
         staged_at = self.clock()
         detail = {"proposal": proposal_id, "staged_oid": prepared.candidate_oid,
                   "window": w, "staged_at": staged_at, "seq": seq,
-                  "changed_paths": prepared.summary.changed_paths}
+                  "changed_paths": prepared.summary.changed_paths,
+                  "tree": prepared.summary.tree, "looked": bool(looked)}
         if relayed_by:
             detail["relayed_by"] = relayed_by
         self.audit.append("practitioner", "airlock_stage", target_ref=self.prop_prefix + proposal_id,
@@ -207,7 +221,8 @@ class Airlock:
         out = {"proposal_id": proposal_id, "staged_oid": prepared.candidate_oid,
                "staged_at": staged_at, "lands_after": staged_at + self.floor_s,
                "expires_at": staged_at + self.ceiling_s,
-               "changed_paths": prepared.summary.changed_paths, "log_seq": seq}
+               "changed_paths": prepared.summary.changed_paths, "log_seq": seq,
+               "tree": prepared.summary.tree}
         if relayed_by:
             out["relayed_by"] = relayed_by
         return out

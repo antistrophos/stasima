@@ -291,6 +291,9 @@ async def main():
         assert is_err(r) and "The relay is closed at this canon clock" in said and "was not checked" in said, said
         assert airlock.state("p-1")["state"] == "staged", "a closed relay lands nothing"
         assert payload(await call("canon_state"))["practitioner_attention"] == 1, "a closed relay waits for the practitioner"
+        look = payload(await call("proposal_preview", proposal_id="p-3"))
+        assert any("The relay is closed at this canon clock" in why for why in look["stage_would_refuse"]), \
+            ("the look before a code says the door will not close", look["stage_would_refuse"])
         out = payload(await call("proposal_unstage", seat="r2", proposal_id="p-2"))
         assert out["state"] == "open", "to decline is free: an unstage needs no code and no open relay"
         print("2e. at the limit the relay closes for every caller; an unstage still works; practitioner_attention counts it")
