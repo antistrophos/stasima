@@ -168,8 +168,10 @@ r3 = Rules(es3)
 assert refused(r3.check_immutable, "Wren", "tip1", "practice/x.md", "the body") is None
 assert refused(r3.check_immutable, "Wren", "tip1", "practice/x.md", "  the body\n") is None      # same text
 assert refused(r3.check_immutable, "Wren", "tip1", "practice/new.md", "anything") is None
-assert "an entry's body never changes" in refused(r3.check_immutable, "Wren", "tip1", "practice/x.md", "another body")
-print("8. body: the same text may be written again; a different one is refused with the two-write fix")
+said = refused(r3.check_immutable, "Wren", "tip1", "practice/x.md", "another body")
+assert "an entry's body never changes" in said and "retires=['practice/x.md']" in said, said
+assert "status='superseded'" not in said, said                       # the two-write form is not taught
+print("8. body: the same text may be written again; a different one is refused, and the fix is `retires`")
 
 # ---- 9. another seat's work, carried
 idx = _Index(by_path={"technical/a.md": {"Hesper"}}, by_body={"hesper's words": {"Hesper": "technical/a.md"}})
@@ -292,7 +294,9 @@ print("15. type: set by the server under state/, argot/, meta/log/ and the orien
 # ---- 16. an entry's status
 assert refused(r7.check_status, "active") is None and refused(r7.check_status, "superseded") is None
 for bad in ("retired", "Active", "", None):
-    assert "status must be 'active' or 'superseded'" in refused(r7.check_status, bad), bad
+    said = refused(r7.check_status, bad)
+    assert "status must be 'active' or 'superseded'" in said and "retires=[<old path>]" in said, (bad, said)
+    assert "write the old path again" not in said, said               # the two-write form is not taught
 print("16. status: `active` or `superseded`, no other word")
 
 # ---- 17. the seat that relays a stage
