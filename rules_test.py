@@ -299,8 +299,11 @@ print("16. status: `active` or `superseded`, no other word")
 assert refused(r5.check_relaying_seat, "") is None and refused(r5.check_relaying_seat, "Tilth") is None
 for near in ("tilth", " Tilth "):
     said = refused(r5.check_relaying_seat, near)
-    assert "is not a seat here, and 'Tilth' is" in said and "code was not used" in said, said
-assert "no seat named 'Ghost' is here" in refused(r5.check_relaying_seat, "Ghost")
+    assert "is not a seat here, and 'Tilth' is" in said and "Nothing was staged" in said, said
+    # the code is checked before the name now, and a code is good for one call (code_guard_test.py)
+    assert "code is spent" in said and "code was not used" not in said, said
+said = refused(r5.check_relaying_seat, "Ghost")
+assert "no seat named 'Ghost' is here" in said and "code is spent" in said, said
 print("17. the relaying seat: no name, or a seat that is here in its exact casing")
 
 # ---- 18. the tick against the seat's own trail

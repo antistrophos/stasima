@@ -115,7 +115,9 @@ async def main():
         assert err(r) and "40" in errtext(r) and "120" in errtext(r), errtext(r)
         print("floor reject @+40s  OK")
 
-        # (5) content-binding: valid code, wrong oid -> no match, fails closed (and burns no code)
+        # (5) content-binding: valid code, wrong oid -> no match, fails closed. A code is good for
+        # one call (the practitioner, 2026-11-30; code_guard_test.py), so this call has a fresh one.
+        clock.advance(30)
         r = await call("proposal_land", staged_oid_prefix="deadbeef00", code=code())
         assert err(r) and "content-binding" in errtext(r)
         print("content-binding     OK")
@@ -152,14 +154,14 @@ async def main():
         print("replay reject       OK (re-stage with fresh code OK)")
 
         # (3) land p-1 past the floor with a fresh code -> full chain
-        clock.advance(60)                                    # now +130s since p-1 staged
+        clock.advance(60)                                    # now +160s since p-1 staged
         out = payload(await call("proposal_land", staged_oid_prefix=st["staged_oid"][:12], code=code()))
         assert out["seq"] == "3c" and out["display"] == "::3c"
         assert store.resolve_ref("refs/tags/state/3c") == out["landed"]
         assert canon_seq(store) == 0x3C
-        print("land @+130s         OK ->", out["display"])
+        print("land @+160s         OK ->", out["display"])
 
-        # (7) ceiling: p-2 (staged at +70s) blows past the ceiling -> lazy auto-revert, writable
+        # (7) ceiling: p-2 (staged at +100s) blows past the ceiling -> lazy auto-revert, writable
         clock.advance(7300)
         s = airlock.state("p-2")
         assert s["state"] == "open" and s.get("reverted") == "ttl"

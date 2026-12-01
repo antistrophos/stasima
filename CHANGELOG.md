@@ -206,6 +206,55 @@ validates", takes a new edition with the next suite. No call changes its shape.
   there. The practitioner's ruling, 2026-11-29; `binding_test.py` pins the new shape.
 - New `unstage_authority_test.py`; `rules_test.py` checks the name rule alone.
 
+### One call for each code, and a limit on wrong codes at the relay
+
+The two relay calls had no limit on wrong codes. A call refused before its code was checked left
+the code good for another call, and one code could stage one proposal and land another. The
+practitioner's rules (2026-11-30): a code is good for one action; the server checks the code
+first; a fail is a code the server checked and found wrong; fails are counted at canon's clock.
+
+- **A code is good for one call.** The server remembers every code that reaches `proposal_stage`
+  or `proposal_land` for 120 seconds (`guard_window_s`; a code lives 90) and refuses it inside that
+  time, whatever the first call did: "This code reached the server 14 s ago, and a code is good for
+  one call." After the window the value is forgotten, and the same six digits are a new code.
+- **The code is checked first.** Until now the proposal was checked first, so a stale bid, a
+  proposal that could not be staged, a land before the review floor and a mistyped seat name were
+  refused "before the code is used". Now the code of every call that reaches the relay is spent,
+  and the refusal for a mistyped seat name says so. A call the binding refuses (a process bound to
+  another seat) never reaches the relay, and its code is not recorded, as before.
+- **A fail is a call whose code the server checked and found wrong.** Nothing else counts: not a
+  call that carried no six digits, not a code sent twice, not a right code whose action was refused
+  or failed, not a call the server never answered.
+- **Two limits, at canon's clock.** Five fails from one seat (`guard_seat_limit`), or 25 from all
+  callers (`guard_canon_limit`), close the relay at this canon clock. While it is closed no code is
+  checked, so a caller that guesses learns nothing more. A land moves the clock and opens it; so
+  does `stasima-admin guard --clear`. `proposal_unstage` needs no code and is never closed.
+- **The seat's limit counts only a caller the server can check:** the seat a process is bound to.
+  A shared http service runs with binding off and resolves no caller, so there only the canon's
+  limit applies. A name a call claims is never counted, so no caller closes the relay for another
+  seat.
+- **Each call leaves one row in an operational table** (`guard.sqlite`, beside the audit log; no
+  backup or mirror carries it): when it arrived, which call, the caller, the canon and its clock,
+  and three marks the server sets in turn. `is_code`: six digits arrived. `valid`: the code was
+  right; empty means the code was never checked. `done`: the action succeeded; empty means the
+  server gave no answer. `valid` is written in the same transaction as the check, before the server
+  answers or acts, so a caller that drops the call after the check cannot hide a wrong guess.
+- **The table holds labels, not names, and no code.** The seat, the canon and the clock are keyed
+  hashes: the built-in key gives the same label on every server, and `guard_label_key` sets your
+  own. The code is a value keyed with the airlock's secret, erased when its window has passed.
+- **`practitioner_attention` counts a closed relay** as one item, until the practitioner opens it.
+- **The audit log** keeps a `totp_reject` row for each wrong code, as before, now with the count;
+  `relay_closed` when a limit is reached; `relay_cleared` for the console's clear.
+- **The airlock: a window it accepted is used once, to stage or to land.** It was once for each
+  purpose, so the window that staged one proposal could land another. Not changed: a code the
+  sign-in page accepted is still good at the airlock for the rest of its 90 seconds (the page
+  already refuses a code the airlock accepted). Sign-in is to have its own generator.
+- **Console:** `stasima-admin guard` shows the limits, the count and the last calls; `guard --clear`
+  opens a closed relay.
+- New `code_guard_test.py`. Three tests held the earlier order and change with it:
+  `airlock_test.py` (the content-binding check has its own fresh code), `unstage_authority_test.py`
+  and `rules_test.py` (a mistyped seat name spends the code).
+
 ### An entry's type and status
 
 Both were free text. Measured on the first deployment (2,198 entries, 2026-11-29): 197 of 211

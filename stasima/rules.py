@@ -658,12 +658,16 @@ class Rules:
                          f"unchanged, with status='superseded' and superseded_by=[<new path>].")
 
     # ---------------------------------------------------------------- the seat that relays a stage
+    CODE_SPENT = ("The practitioner's code is spent: a code is good for one call. Tell them; a new "
+                  "attempt needs a new code from them.")
+
     def check_relaying_seat(self, seat):
         """`proposal_stage` may name the seat that relays it. That name decides who may unstage, so
         it must be a seat that is here, in its exact casing: a mistyped name would hand the
-        authority to a name nobody holds. Checked before the airlock is asked, so a refusal here
-        never spends the practitioner's code. No name is allowed: the stage then records none, as
-        every stage did before this rule."""
+        authority to a name nobody holds. Checked before the airlock is asked and AFTER the code
+        guard has checked the code: a code is good for one call, so the code of a call refused
+        here is spent. No name is allowed: the stage then records none, as every stage did before
+        this rule."""
         if not seat:
             return
         seats = {r.name[len(PERSP):] for r in self.store.list_refs(PERSP)}
@@ -672,6 +676,6 @@ class Rules:
         near = sorted(s for s in seats if s.casefold() == seat.strip().casefold())
         if near:
             raise Denied(f"seat {seat!r} is not a seat here, and {near[0]!r} is. Give your seat's name as one "
-                         f"exact string: seat={near[0]!r}. The practitioner's code was not used.")
+                         f"exact string: seat={near[0]!r}. Nothing was staged. {self.CODE_SPENT}")
         raise Denied(f"no seat named {seat!r} is here. `seat` on proposal_stage is your own seat's name; it "
-                     f"records which seat relayed the stage. The practitioner's code was not used.")
+                     f"records which seat relayed the stage. Nothing was staged. {self.CODE_SPENT}")

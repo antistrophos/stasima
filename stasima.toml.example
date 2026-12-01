@@ -34,6 +34,17 @@ airlock_secret_path = ""    # blank -> totp.secret beside git_dir; server-side o
 airlock_floor_s     = 120   # minimum review time between code 1 (stage) and code 2 (land)
 airlock_ceiling_s   = 7200  # staged proposals auto-revert after this
 
+# The code guard, in front of the two relay calls. A code is good for one call: the server remembers
+# each code that arrives for guard_window_s seconds (at least 90, a code's life) and refuses it again.
+# A wrong code counts against canon's current clock: guard_seat_limit from one seat the server can
+# check (a process bound to a seat), or guard_canon_limit from all callers, close the relay until
+# canon lands or `admin guard --clear`. The table (guard.sqlite, beside the audit log) holds keyed
+# labels, not names: blank guard_label_key = the built-in key, the same label on every server.
+# guard_seat_limit  = 5
+# guard_canon_limit = 25
+# guard_window_s    = 120
+# guard_label_key   = ""
+
 # Transport. "stdio" (default): each MCP client spawns the server itself — simplest, on-box only.
 # "http": ONE continuously-running server; clients connect to http://<host>:<port>/mcp
 # (Claude Code: `claude mcp add --transport http stasima http://127.0.0.1:8787/mcp`).

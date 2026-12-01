@@ -400,8 +400,11 @@ Class: origin.
 
 Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
 land, starts the review clock, and returns the staged oid, changed paths, and log seq
-(with `offered_again`, its creator's note, when the bid was offered again). A stale
-bid is refused before the code is used. Give
+(with `offered_again`, its creator's note, when the bid was offered again). A code is
+good for one call: the server checks it first and remembers it, so send each code once,
+whatever comes back, and never send it again. A new attempt needs a new code from the
+practitioner. Wrong codes are counted at canon's clock, and too many close the relay
+until the practitioner opens it. Give
 `seat`, your own seat's name: the stage records which seat relayed it, and then only that
 seat or the practitioner's console can unstage it. On a process bound to a seat, the name
 must be that seat. Never ask for a code — the practitioner offers it unprompted.
@@ -415,7 +418,8 @@ Class: relay.
 ### `proposal_land` — relay
 
 Relays the practitioner's second TOTP code, a fresh one after the review floor, to land
-exactly the staged oid named by `staged_oid_prefix`. Anything else fails closed.
+exactly the staged oid named by `staged_oid_prefix`. Anything else fails closed. The
+code is checked first and is good for one call, as at the stage: never send it again.
 Class: relay.
 
 **Parameters**
