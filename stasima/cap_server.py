@@ -35,6 +35,7 @@ from .audit_log import SqliteAuditLog
 from .authz import Denied, DefaultPolicy
 from .stacks import build_stacks, Principal, Op
 from .airlock import Airlock                             # TOTP two-phase remote approval
+from .guard import CodeGuard                             # one call for each code; a limit on wrong codes
 # re-exported through the server module for callers and tests that wire or read via it: the
 # content model's serialization and the canon lifecycle (the cockpit, the airlock, the suite)
 from .entries import compose_entry, parse_entry          # noqa: F401
@@ -87,7 +88,7 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
                  oauth_provider=None, public_url: str = None,
                  pull_logs_in_full: int = 8, join_gate: bool = True, reconcile_gate: bool = True,
                  entry_types=(),
-                 copy_sources: dict | None = None) -> MCPServer:
+                 copy_sources: dict | None = None, guard=None) -> MCPServer:
     _auth_kwargs = {}
     if oauth_provider is not None and public_url:
         # the OAuth door: the SDK mounts discovery + DCR + /authorize + /token + the bearer
@@ -313,7 +314,10 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
                      seq_origin=seq_origin, deployment_name=deployment_name,
                      pull_logs_in_full=pull_logs_in_full, join_gate=join_gate,
                      reconcile_gate=reconcile_gate, entry_types=entry_types,
-                     copy_sources=copy_sources)
+                     copy_sources=copy_sources, guard=guard,
+                     # the seat the guard counts is the one this process is BOUND to (pinned or
+                     # learned); with binding off the server can check no caller, so it names none
+                     relay_seat=lambda: None if binding_mode == "off" else (bound_instance or _binding["name"]))
 
     ARRIVAL = {"seat_announce"}   # writes that take a principal but run before any binding exists
     # Calls that are not writes and MAY name a seat as an identity claim. The claim is optional (a
@@ -464,6 +468,15 @@ def components_from_config(cfg):
     return store, index, embedder, audit, DefaultPolicy(canon_ref=cfg.canon_ref), airlock
 
 
+def guard_from_config(cfg, store, audit, airlock) -> CodeGuard:
+    """The code guard for a deployment — shared by the server and the admin CLI, so the console
+    reads and clears the same table the service writes."""
+    return CodeGuard(cfg.resolved_guard_db(), secret=airlock._secret, clock=airlock.clock,
+                     epoch=lambda: store.resolve_ref(store.canon_ref), canon=cfg.deployment_name,
+                     seat_limit=int(cfg.guard_seat_limit), canon_limit=int(cfg.guard_canon_limit),
+                     window_s=int(cfg.guard_window_s), label_key=cfg.guard_label_key, audit=audit)
+
+
 def server_from_config(cfg) -> MCPServer:
     """Assemble the MCP server from a Config."""
     store, index, embedder, audit, authz, airlock = components_from_config(cfg)
@@ -495,6 +508,7 @@ def server_from_config(cfg) -> MCPServer:
                         reconcile_gate=bool(getattr(cfg, "reconcile_gate", True)),
                         entry_types=tuple(getattr(cfg, "entry_types", ()) or ()),
                         copy_sources=cfg.resolved_copy_sources(),
+                        guard=guard_from_config(cfg, store, audit, airlock),
                         # binding rides ENV, not the shared config file: the config is one file for
                         # every seat's definition; the env is what distinguishes definitions
                         bound_instance=_bound,

@@ -15,7 +15,8 @@ both stage and land, and nothing can land unreviewed.
 Why the 120s floor: a TOTP code lives at most ~90s (30s step, +/-1 window acceptance), so any code
 visible at staging time is arithmetically dead by the earliest legal landing moment. Strict window
 ordering (code 2 strictly later than code 1) and consume-once (a window number is never accepted
-twice for one purpose) close the same-window and replay paths as defense in depth. Content-binding
+twice by the airlock, whatever the purpose: the window that staged one proposal lands no other)
+close the same-window and replay paths as defense in depth. Content-binding
 (landing names the staged oid) means what lands is exactly what was staged — a swap fails closed.
 
 Abort is free by design: charging presence-proof to *decline* would incentivize landing.
@@ -121,11 +122,18 @@ class Airlock:
                                                                "reason": "not strictly later"})
             raise AirlockError(f"code is from window {w}, which is not strictly later than the staging "
                                f"window {min_window} — wait for a fresh code")
+        # A code is good for one action (the practitioner, 2026-11-30): a window the airlock
+        # accepted is not accepted again, to stage or to land. It was once for each purpose, so
+        # the window that staged one proposal could land another. The sign-in page's windows are
+        # not read here: sign-in is to have its own generator, apart from the airlock.
         for e in self.audit.events(op="totp_accept"):
-            if e["detail"].get("window") == w and e["detail"].get("purpose") == purpose:
+            if e["detail"].get("window") == w:
+                used = e["detail"].get("purpose")
                 self.audit.append("system", "totp_reject", detail={"purpose": purpose, "object": obj,
-                                                                   "window": w, "reason": "replay"})
-                raise AirlockError(f"a code from window {w} was already used for {purpose} (consume-once)")
+                                                                   "window": w, "reason": "replay",
+                                                                   "used_for": used})
+                raise AirlockError(f"a code from window {w} was already used for {used}, and a code is "
+                                   f"good for one action (consume-once) — wait for a fresh code")
         self.audit.append("practitioner", "totp_accept", detail={"window": w, "purpose": purpose, "object": obj})
         return w
 

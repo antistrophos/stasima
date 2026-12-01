@@ -40,6 +40,7 @@ from .orientation import build_orientation               # practice-agnostic mac
 from .canon import (LOG_DIR, STATE_TAGS, CHAT_ERA_FREEZE, canon_seq, seq_display, proposal_statuses,
                     close_proposal, land_rules_report)
 from .provenance import CopySources, last_address, source_name   # copy_from: a body read from another canon
+from .guard import CodeGuard                             # one call for each code; a limit on wrong codes
 
 
 @dataclass(frozen=True)
@@ -123,9 +124,14 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                  seq_origin: int = CHAT_ERA_FREEZE, deployment_name: str = "",
                  pull_logs_in_full: int = 8, join_gate: bool = True, reconcile_gate: bool = True,
                  entry_types=(),
-                 copy_sources: dict | None = None) -> Stacks:
+                 copy_sources: dict | None = None, guard=None, relay_seat=None) -> Stacks:
     """Assemble the back end over its components. The body below is the operational law of the
-    practice — every helper and every op, registered by name as it is defined."""
+    practice — every helper and every op, registered by name as it is defined.
+
+    `guard` is the code guard in front of the two relay calls; a server with an airlock always
+    has one (given none, it gets one in memory with the default limits). `relay_seat()` returns
+    the seat this server RESOLVED for the caller, or None: the guard's limit for one seat counts
+    only a caller the server can check, never a name a call claims."""
     ops = {}
     classes = {}
     copies = CopySources(copy_sources, own_name=deployment_name, git_timeout=store.git_timeout)
@@ -169,6 +175,12 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     _joined, _join_gate, _require_reconciled = rules.joined, rules.join_gate, rules.require_reconciled
     _check_immutable, _check_not_staged = rules.check_immutable, rules.check_not_staged
     _closed_reason, _check_not_closed = rules.closed_reason, rules.check_not_closed
+
+    if airlock is not None and guard is None:
+        # read through the airlock at call time: its secret and its clock are the guard's
+        guard = CodeGuard(secret=lambda: airlock._secret(), clock=lambda: airlock.clock(),
+                          epoch=lambda: store.resolve_ref(store.canon_ref), canon=deployment_name,
+                          audit=audit)
 
     def persp_ref(iid): return PERSP + iid
     def prop_ref(pid): return PROP + pid
@@ -494,7 +506,9 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
         # count of unread practitioner-recipient messages; delivery is conduct-convention, this is just the field
         if not has_map or audit is None:
             return None
-        return len([m for m in index.inbox("practitioner") if not audit.is_read("practitioner", m.path)])
+        waiting = len([m for m in index.inbox("practitioner") if not audit.is_read("practitioner", m.path)])
+        # a relay closed by wrong codes waits for the practitioner too: one more item, until they open it
+        return waiting + (1 if guard is not None and guard.closed() else 0)
 
     def _orientation():
         # static override if provided (e.g. tests); otherwise render machinery + practice slots from canon
@@ -1514,29 +1528,50 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             return out
 
         if airlock is not None:
+            def _relay(purpose, obj, code, act):
+                # The code first (the practitioner's order, 2026-11-30): the guard writes the call's
+                # row, refuses a code it has seen and a closed relay without checking, and checks the
+                # code before anything else is looked at. Then the action; its outcome is the row's
+                # last mark. A code that reached here is spent whatever the action answers.
+                row = guard.receive(purpose, code, obj, seat=relay_seat() if relay_seat else None)
+                try:
+                    out = act()
+                except BaseException:
+                    guard.finish(row, False)
+                    raise
+                guard.finish(row, True)
+                return out
+
             @op("relay")
             def proposal_stage(proposal_id: str, code: str, seat: str = "") -> dict:
                 """Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
                 land, starts the review clock, and returns the staged oid, changed paths, and log seq
-                (with `offered_again`, its creator's note, when the bid was offered again). A stale
-                bid is refused before the code is used. Give
+                (with `offered_again`, its creator's note, when the bid was offered again). A code is
+                good for one call: the server checks it first and remembers it, so send each code once,
+                whatever comes back, and never send it again. A new attempt needs a new code from the
+                practitioner. Wrong codes are counted at canon's clock, and too many close the relay
+                until the practitioner opens it. Give
                 `seat`, your own seat's name: the stage records which seat relayed it, and then only that
                 seat or the practitioner's console can unstage it. On a process bound to a seat, the name
                 must be that seat. Never ask for a code — the practitioner offers it unprompted.
                 Class: relay."""
-                rules.check_relaying_seat(seat)      # before the airlock: a refusal here spends no code
-                out = airlock.stage(proposal_id, code, relayed_by=seat)
-                said = ((_bid(proposal_id) or {}).get("envelope") or {}).get("offered_again")
-                if said:                             # a bid offered again: its creator's note, for the review
-                    out["offered_again"] = said
-                return out
+                def act():
+                    rules.check_relaying_seat(seat)
+                    out = airlock.stage(proposal_id, code, relayed_by=seat)
+                    said = ((_bid(proposal_id) or {}).get("envelope") or {}).get("offered_again")
+                    if said:                         # a bid offered again: its creator's note, for the review
+                        out["offered_again"] = said
+                    return out
+                return _relay("stage", proposal_id, code, act)
 
             @op("relay")
             def proposal_land(staged_oid_prefix: str, code: str) -> dict:
                 """Relays the practitioner's second TOTP code, a fresh one after the review floor, to land
-                exactly the staged oid named by `staged_oid_prefix`. Anything else fails closed.
+                exactly the staged oid named by `staged_oid_prefix`. Anything else fails closed. The
+                code is checked first and is good for one call, as at the stage: never send it again.
                 Class: relay."""
-                return airlock.land(staged_oid_prefix, code)
+                return _relay("land", str(staged_oid_prefix), code,
+                              lambda: airlock.land(staged_oid_prefix, code))
 
             @op("origin")
             def proposal_unstage(principal, proposal_id: str) -> dict:

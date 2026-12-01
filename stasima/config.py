@@ -63,6 +63,18 @@ class Config:
     http_public_url: str = ""
     airlock_floor_s: int = 120
     airlock_ceiling_s: int = 7200
+    # The code guard, in front of the two relay calls. A code is good for one call: the server
+    # remembers each code that arrives for guard_window_s seconds (at least a code's life, 90 s) and
+    # refuses it inside that time. Wrong codes are counted at canon's clock: guard_seat_limit from
+    # one seat the server can check (a bound process), or guard_canon_limit from all callers, close
+    # the relay until canon lands or `admin guard --clear`. The table holds keyed labels, not names:
+    # blank guard_label_key = the built-in key (the same label on every server); a key of your own
+    # hides the names from a reader who lacks it. Share one key between servers that should agree.
+    guard_seat_limit: int = 5
+    guard_canon_limit: int = 25
+    guard_window_s: int = 120
+    guard_label_key: str = ""
+    guard_db: str = ""      # blank -> derived beside the audit db (operational; not backed up, not mirrored)
     # transport: "stdio" (default — each client spawns the server) or "http" (one continuously-
     # running server; clients connect to http://<host>:<port>/mcp). Until transport auth exists
     # (1.1), http binds are restricted to loopback or the Tailscale CGNAT range — the tailnet
@@ -145,7 +157,8 @@ class Config:
             data["embed_backend"] = "local-server"
         if isinstance(data.get("approvers"), str):
             data["approvers"] = [a.strip() for a in data["approvers"].split(",") if a.strip()]
-        for intf in ("embed_dim", "airlock_floor_s", "airlock_ceiling_s", "seq_origin", "http_port"):
+        for intf in ("embed_dim", "airlock_floor_s", "airlock_ceiling_s", "seq_origin", "http_port",
+                     "guard_seat_limit", "guard_canon_limit", "guard_window_s"):
             if intf in data:
                 try:
                     data[intf] = int(data[intf])
@@ -178,6 +191,11 @@ class Config:
             raise ConfigError("at least one approver is required")
         if self.airlock_floor_s <= 0 or self.airlock_ceiling_s <= self.airlock_floor_s:
             raise ConfigError("airlock gates must satisfy 0 < airlock_floor_s < airlock_ceiling_s")
+        if not (1 <= int(self.guard_seat_limit) <= int(self.guard_canon_limit)):
+            raise ConfigError("the guard's limits must satisfy 1 <= guard_seat_limit <= guard_canon_limit")
+        if int(self.guard_window_s) < 90:
+            raise ConfigError("guard_window_s must be at least 90: a code lives 90 s (a 30 s step, and one "
+                              "step each side), and a shorter memory would let one code be sent twice")
         if self.transport not in ("stdio", "http"):
             raise ConfigError(f"transport must be 'stdio' or 'http', got {self.transport!r}")
         if self.transport == "http":
@@ -280,6 +298,14 @@ class Config:
         """The OAuth store, beside the audit log — one home for the derived path (was open-coded in
         the server and the cockpit; drift there is a silent console-approval outage)."""
         return os.path.join(os.path.dirname(self.resolved_audit_db()), "auth.sqlite")
+
+    def resolved_guard_db(self) -> str:
+        """The code guard's table, beside the audit log and apart from it: it is operational, so
+        no backup or mirror carries it."""
+        if self.guard_db:
+            return self.guard_db
+        audit = self.resolved_audit_db()
+        return audit if audit == ":memory:" else os.path.join(os.path.dirname(audit), "guard.sqlite")
 
     def resolved_airlock_secret(self) -> str:
         return self.airlock_secret_path or os.path.join(os.path.dirname(self.git_dir), "totp.secret")

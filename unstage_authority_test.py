@@ -95,17 +95,23 @@ async def main():
         assert out["state"] == "open", out
         print("2. a stage that names no seat: any seat unstages it, as before")
 
-        # ---- 3. the name must be a seat that is here; a refusal spends no code
-        clock.advance(31)
-        the_code = code()
+        # ---- 3. the name must be a seat that is here. The code is checked before the name, and a
+        # code is good for one call (the practitioner, 2026-11-30): the refused call has spent it.
         for bad, words in [("R2", "is not a seat here, and 'r2' is"), (" r2 ", "is not a seat here, and 'r2' is"),
                            ("ghost", "no seat named 'ghost' is here")]:
+            clock.advance(31)
+            the_code = code()
             r = await call("proposal_stage", proposal_id="p-3", code=the_code, seat=bad)
-            assert is_err(r) and words in err_text(r) and "code was not used" in err_text(r), (bad, err_text(r))
+            said = err_text(r)
+            assert is_err(r) and words in said and "Nothing was staged" in said, (bad, said)
+            assert "code is spent" in said and "new code" in said, (bad, said)
         assert airlock.state("p-3")["state"] == "open"
-        st = payload(await call("proposal_stage", proposal_id="p-3", code=the_code, seat="r2"))
-        assert st["relayed_by"] == "r2", ("the same code still stages: the refusals did not spend it", st)
-        print("3. the seat's name: a near miss and an unknown name are refused before the code is used")
+        r = await call("proposal_stage", proposal_id="p-3", code=the_code, seat="r2")
+        assert is_err(r) and "a code is good for one call" in err_text(r), ("the same code does not stage", err_text(r))
+        clock.advance(31)
+        st = payload(await call("proposal_stage", proposal_id="p-3", code=code(), seat="r2"))
+        assert st["relayed_by"] == "r2", st
+        print("3. the seat's name: a near miss and an unknown name stage nothing and spend the code; a new code stages")
 
         # ---- 4. the console unstages any stage
         assert airlock.revert("p-3")["state"] == "open"                       # the console passes no seat

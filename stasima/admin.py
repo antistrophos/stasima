@@ -297,6 +297,15 @@ def run(args) -> dict:
                        key=lambda e: e["seq"])
         return {"ports": port_bindings(audit), "trail": trail[-12:]}
 
+    if args.cmd == "guard":
+        # the relay's code guard: the same table the service writes. A land opens a closed relay by
+        # moving canon's clock; --clear opens it without one, and the audit log keeps the act.
+        from .cap_server import guard_from_config
+        guard = guard_from_config(cfg, store, audit, airlock)
+        if args.clear:
+            return guard.clear(sorted(cfg.approvers)[0] if cfg.approvers else "practitioner")
+        return guard.state()
+
     raise SystemExit(f"unknown command {args.cmd!r}")
 
 
@@ -323,6 +332,9 @@ def build_parser() -> argparse.ArgumentParser:
     land = sub.add_parser("land")
     land.add_argument("proposal_id")
     land.add_argument("--by", default=None, help="approver (defaults to the first configured)")
+    gd = sub.add_parser("guard", help="the relay's code guard: wrong codes at canon's clock; --clear opens a closed relay")
+    gd.add_argument("--clear", action="store_true",
+                    help="stop counting the wrong codes at canon's current clock (the rows stay; the act is audited)")
     bd = sub.add_parser("binding", help="sticky-binding console: list learned ports, --clear re-arms one")
     bd.add_argument("--clear", default=None, metavar="PORT",
                     help="append a clear event for PORT (re-arms learning; the trail keeps history)")

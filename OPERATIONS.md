@@ -52,9 +52,13 @@ When you're not at the console and approving *through an instance conversation* 
 3. Give a **fresh code** (a later window) plus the staged oid prefix → it lands exactly what was staged: the full land chain runs (audit, state tag, reindex, anchor).
 4. **To decline: just say so** — `proposal_unstage` needs no code, ever. Expired stages auto-revert.
 
+**One code, one call.** A code is good for one action. The server checks the code first and remembers it for two minutes, so a code you have given once is refused if it arrives again, whatever the first call did. If a call fails for any reason, give the *next* code. A seat never sends a code twice.
+
+**Wrong codes are limited.** A wrong code is counted against canon's current clock: 5 from one seat the server can check, or 25 from all callers, close the relay (`guard_seat_limit`, `guard_canon_limit`). While it is closed no code is checked. It opens when canon lands (at the console, `land`) or when you run `stasima-admin … guard --clear`; `guard` alone shows the count and the last calls. Declining stays free: `proposal_unstage` works on a closed relay. A closed relay adds one to `practitioner_attention`, so any conversation can tell you. On a shared http service the server can check no caller, so only the limit of 25 applies there.
+
 Trust note: what the relaying instance *shows* you is its own rendering. Content-binding guarantees what lands is byte-identical to what was staged, and the audit trail records everything — but for anything you're unsure about, the console (`preview`) is the stronger channel.
 
-Troubleshooting the gates (each error names the failed gate and both values): "review floor not met" — wait, then send a *fresh* code. "not strictly later" / "consume-once" — the code was already seen; wait ~30s for the next one. "content-binding" — the oid prefix doesn't match what's staged; re-check with the staged oid from staging (or `admin status`). "frozen for review" — an instance tried to modify a staged proposal; land or revert first.
+Troubleshooting the gates (each error names the failed gate and both values): "review floor not met" — wait, then send a *fresh* code. "not strictly later" / "consume-once" / "a code is good for one call" — the code was already seen; wait ~30s for the next one. "wrong or expired" — the code did not match; it counts toward the limit; give the next one. "The relay is closed" — too many wrong codes at this canon clock; `guard --clear`, or land at the console. "content-binding" — the oid prefix doesn't match what's staged; re-check with the staged oid from staging (or `admin status`). "frozen for review" — an instance tried to modify a staged proposal; land or revert first.
 
 ---
 
@@ -73,6 +77,7 @@ Troubleshooting the gates (each error names the failed gate and both values): "r
 | `inbox [--all] [--read PATH]` | your mail, from the cockpit — unread by default; `--read` marks handled |
 | `totp-provision [--qr] [--force]` | generate (or re-display / rotate) the airlock secret |
 | `totp-check <code>` | verify a phone code; consumes nothing, diagnoses clock skew |
+| `guard [--clear]` | the relay's code guard: wrong codes at canon's clock and the last calls; `--clear` opens a closed relay |
 | `backup <dest>` | full **local** backup: git mirror (all refs + state tags, verified), consistent audit snapshot, config, TOTP secret. For a same-trust machine move |
 | `mirror <url>` | off-machine backup to a git **remote** (e.g. a private repo): content refs + audit snapshot on `refs/backup/audit`, verified. **No secret pushed.** Run on a cadence |
 
