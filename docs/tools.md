@@ -400,7 +400,11 @@ Class: origin.
 
 Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
 land, starts the review clock, and returns the staged oid, changed paths, and log seq
-(with `offered_again`, its creator's note, when the bid was offered again). A code is
+(with `offered_again`, its creator's note, when the bid was offered again). The answer
+also says what was frozen, in the lines `proposal_preview` gives: `adds`, `modifies`,
+`attributions`, `retires` (each retirement with both names) and `open_supersedes`
+(permanent once landed). Read every line back to the practitioner from this one
+answer. A code is
 good for one call: the server checks it first and remembers it, so send each code once,
 whatever comes back, and never send it again. A new attempt needs a new code from the
 practitioner. Wrong codes are counted at canon's clock, and too many close the relay

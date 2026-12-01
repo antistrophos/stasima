@@ -47,7 +47,7 @@ When you're not at the console and approving *through an instance conversation* 
 **One-time setup:** `stasima-admin --config stasima.toml totp-provision` — add the printed `otpauth://` URI to your authenticator app (every major app also accepts the `secret=` value via "enter a setup key", time-based, 6 digits). The secret stays server-side (never in git; it's gitignored). Then confirm the pairing with a code from your phone: `stasima-admin … totp-check 123456` — it verifies without consuming anything and diagnoses clock skew if the code doesn't match.
 
 **The flow** (you speak the codes; the instance relays them to `proposal_stage` / `proposal_land`):
-1. Give the instance your **current code** → it stages the proposal: frozen for review, merge prepared, and you're shown the staged oid, changed paths, and log-entry seq.
+1. Give the instance your **current code** → it stages the proposal: frozen for review, merge prepared, and you're shown the staged oid, changed paths, and log-entry seq, with the same lines the console's `preview` shows: what is added and changed, each retirement with who wrote the entry and who proposes to retire it, each entry carried for another seat or copied from another canon, and each `supersedes` that points at a path that is not there. The seat reads every line, in full.
 2. **Review** — at least 2 minutes, at most 2 hours (configurable). No code from staging time survives this window, so a harvested code can't land.
 3. Give a **fresh code** (a later window) plus the staged oid prefix → it lands exactly what was staged: the full land chain runs (audit, state tag, reindex, anchor).
 4. **To decline: just say so** — `proposal_unstage` needs no code, ever. Expired stages auto-revert.
