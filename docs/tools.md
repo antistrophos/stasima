@@ -94,11 +94,16 @@ gives a proposal's narrative, and the number the next land takes. Class: replica
 
 Lists what changed in canon since this seat last reconciled: changed entries as pointers,
 the most recent land narratives in full (`logs_in_full`, default 8), older ones as pointers.
-Records the pull. Call before `canon_reconcile`; calling twice returns the same diff until
-then. A first pull is marked `first_pull`. Class: origin.
+An entry retired since then comes as one line in `retired` (its path and `superseded_by`),
+not as a pointer. A first pull leaves retired entries out and counts them
+(`superseded_left_out`), except one you hold a live copy of, which comes in `retired`.
+`include_superseded=true` returns every pointer. Records the pull. Call before
+`canon_reconcile`; calling twice returns the same diff until then. A first pull is marked
+`first_pull`. Class: origin.
 
 **Parameters**
 - `seat` (string, required)
+- `include_superseded` (boolean, default `False`)
 
 ### `canon_reconcile` — origin
 
