@@ -1640,7 +1640,11 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
             def proposal_stage(proposal_id: str, code: str, seat: str = "") -> dict:
                 """Relays the practitioner's first TOTP code to stage a proposal: freezes it, prepares the
                 land, starts the review clock, and returns the staged oid, changed paths, and log seq
-                (with `offered_again`, its creator's note, when the bid was offered again). A code is
+                (with `offered_again`, its creator's note, when the bid was offered again). The answer
+                also says what was frozen, in the lines `proposal_preview` gives: `adds`, `modifies`,
+                `attributions`, `retires` (each retirement with both names) and `open_supersedes`
+                (permanent once landed). Read every line back to the practitioner from this one
+                answer. A code is
                 good for one call: the server checks it first and remembers it, so send each code once,
                 whatever comes back, and never send it again. A new attempt needs a new code from the
                 practitioner. Wrong codes are counted at canon's clock, and too many close the relay
@@ -1652,6 +1656,14 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
                 def act():
                     rules.check_relaying_seat(seat)
                     out = airlock.stage(proposal_id, code, relayed_by=seat)
+                    # What was frozen, in the preview's own lines (the practitioner, 2026-11-30): the
+                    # seat reads back from this one answer, and a second call cannot be forgotten.
+                    # The proposal is frozen now, so this is the staged tree; if canon moves before
+                    # the land, the land is refused and none of it lands.
+                    view = proposal_preview(proposal_id)
+                    for name, empty in (("adds", []), ("modifies", []), ("attributions", {}),
+                                        ("retires", []), ("open_supersedes", [])):
+                        out[name] = view.get(name, empty)
                     said = ((_bid(proposal_id) or {}).get("envelope") or {}).get("offered_again")
                     if said:                         # a bid offered again: its creator's note, for the review
                         out["offered_again"] = said

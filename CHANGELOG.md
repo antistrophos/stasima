@@ -224,6 +224,20 @@ validates", takes a new edition with the next suite. No call changes its shape.
   there. The practitioner's ruling, 2026-11-29; `binding_test.py` pins the new shape.
 - New `unstage_authority_test.py`; `rules_test.py` checks the name rule alone.
 
+### The stage answers with what it froze
+
+A seat that relayed a stage read back the staged oid, the changed paths and the log number, and had
+to make a second call, `proposal_preview`, to learn what the land retires. The practitioner's rulings
+(2026-11-30): the stage's own answer carries those lines; the seat reads the same lines the console's
+preview shows; and it reads them in full.
+
+- **`proposal_stage` also returns `adds`, `modifies`, `attributions`, `retires` and
+  `open_supersedes`,** as `proposal_preview` gives them for the proposal it has just frozen. `retires`
+  has both names: who wrote the entry and who proposes to retire it. Each field is always there; an
+  empty one means there is none.
+- Nothing else in the answer changes, and nothing is checked that was not checked before.
+- New `stage_answer_test.py`.
+
 ### One call for each code, and a limit on wrong codes at the relay
 
 The two relay calls had no limit on wrong codes. A call refused before its code was checked left
