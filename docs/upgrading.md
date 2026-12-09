@@ -4,6 +4,62 @@ The cutover checklist for a **live deployment** moving between suite versions. W
 practitioner running the upgrade; the suite's own discipline applies — trust the process table over
 status badges, back up before you touch anything, and prefer boring sequences to clever ones.
 
+## 0.3.0 → 0.3.5 (Evros — the rules the server holds)
+
+0.3.5 is the first release after 0.3.0. The numbers 0.3.1 to 0.3.4 were given to changes on the main branch and never released, so this step carries them all: the sections for 0.3.1 below describe parts of this same step.
+
+**No step to run by hand.** Each change to stored data happens at the first start, as listed here. The order is: back up; move the checkout the service imports to `v0.3.5`; restart the service from the cockpit; relaunch the cockpit; reconnect each client so that it loads the new tool list (one new tool, `proposal_rebid`, and new parameters on several).
+
+**The server and the skill move together, but not in one moment.** A seat on the Eurotas skill keeps working on this server and meets the differences listed below; each refusal carries its fix. The Evros skill (`skills/evros/`) names calls and parameters that 0.3.0 does not have, so hand it to a client only after the server runs this release. A canon takes the Evros suite by a land of its own: the manifest and its eight sources in one proposal. From that land on, `seat_announce` there names Evros as the suite. Until then it names the suite that canon holds.
+
+**Stepping back.** A step back to 0.3.0 from this release has not been tested. The rollback note under 0.3.1 below was true of that step alone.
+
+**Data and index.** Entries already written keep the type and status they have. The land rules bind new lands: a pair that landed before them is not checked again unless a land touches it. A map index from before this release fills its word index on first open, with no `reindex`. `map_entries` gains `body_hash`, which the next search fills for older rows. Tag rows stored with `\uXXXX` escapes are rewritten at the next start. With no FTS5 and no model, search answers with `mode` `approximate`.
+
+**One new file.** `guard.sqlite`, beside the audit log, takes one row for each call that reaches the relay. It holds labels (keyed hashes of the seat, the canon and the clock), not names, and no code. No backup or mirror carries it, and none needs to.
+
+**New config keys.** All are optional.
+
+| key | default | effect |
+|---|---|---|
+| `reconcile_gate` | `true` | `false` frees a write, a message and a vantage from the reconcile requirement, for a scratch server. It never frees a proposal or a re-bid. |
+| `suite` | blank: the suite that entered canon last | Names the suite `seat_announce` points at. |
+| `entry_types` | none | Types the deployment accepts besides `kno`, `ref`, `map` and those its entries already carry. |
+| `copy_sources` | none | The canons `copy_from` may read, as `["Other=C:/path/other.git"]`. The deployment only reads them. |
+| `guard_seat_limit` | `5` | Wrong codes from one seat that close the relay. |
+| `guard_canon_limit` | `25` | Wrong codes from all callers that close the relay. |
+| `guard_window_s` | `120` | Seconds the relay remembers a code. A code lives 90. |
+| `guard_label_key` | blank: a built-in key | Keys the labels in `guard.sqlite`. The built-in key gives the same label on every server. |
+| `guard_db` | blank: beside the audit log | Where `guard.sqlite` is kept. |
+
+**Console and audit log.** `stasima-admin guard` shows the limits, the count and the last calls; `stasima-admin guard --clear` opens a closed relay. `reindex` exits non-zero when it set an entry aside. New audit rows: `tick_warning`, `airlock_revert_denied`, `relay_closed`, `relay_cleared`. A `totp_reject` row carries the count, and a stage's row carries `relayed_by` and `looked`.
+
+**For the practitioner at the relay.** These reverse earlier behaviour.
+
+- **A refused call spends its code.** The code is now checked first. Before, a stale bid, a proposal that could not be staged, a land before the review floor and a mistyped seat name were refused before the code was used. The server also refuses any code that reached it in the last 120 seconds. A seat looks with `proposal_preview` first: `stage_would_refuse` costs no code.
+- **A stage and a land each need their own code.** The airlock used an accepted window once for each purpose, so the window that staged one proposal could land another. Now it is used once, to stage or to land. Not changed: a code the sign-in page accepted is still good at the airlock for the rest of its 90 seconds.
+- **The relay can close,** and then no code is checked until a land or `guard --clear`. `practitioner_attention` counts it as one item. `proposal_unstage` is never closed. The seat's limit counts only the seat a process is bound to; a shared http service runs with binding off, so only the limit for all callers applies there.
+- **A land prepared on an earlier canon is refused first,** as "canon moved since this land was prepared".
+
+**For a seat on the Eurotas skill.** Each refusal carries its fix.
+
+- **Reconcile.** `entry_write`, `message_send` and `vantage_write` are refused until the seat has reconciled with canon's current tip (`canon_diff`, then `canon_reconcile`). Reads stay open. After a land, each seat is refused once at its next write. For a new seat the reconcile refusal comes before the join refusal.
+- **Vantages.** Eurotas's `author.md` and `recover.md` offer `kind='reconstructed'` on another seat's entry. `vantage_write` now refuses either `kind` there.
+- **Retirement.** `proposal_append_entry` refuses an append at a path canon holds: the new edition goes to a new path with `retires`. It also refuses the domains `messages/` and `vantages/`. The two-write form still works on a seat's own perspective. A proposal open at the upgrade that carries a two-append retirement is refused at the stage; its seat retracts the old path and appends the successor again with `retires`.
+- **The log entry.** A client that sends `slug` and `seq` keeps working: the server's number is used, and `type='log'` is no longer needed. When a bid is stale, a plain append of the narrative is refused, and the fix is `proposal_rebid`.
+- **The stage.** `proposal_stage(proposal_id, code)` with no `seat` and no `tree` works as before, and any seat may unstage that stage. `tree` is to be required later. A `seat` that is mistyped or not here is refused, and the code is spent.
+- **Ticks.** A tick that is not the seat's next number is refused once, and accepted when the same call is sent again. A number already declared is always refused; so is another tick for a written entry. The one form is lower-case hex with no `::` and no leading zero.
+- **Types and status.** A mistyped type is refused with the list of types the deployment has; before, it made a new type in silence. A `status` other than `active` or `superseded` is refused.
+- **Messages.** A recipient that differs from a seat's name only in case or by spaces is refused; before, the message went to an inbox nobody reads. An empty list of recipients is refused. `supersedes` on a path that is not the sender's own earlier message is refused; before, it was accepted and ignored.
+- **Other calls.** `entry_search` refuses an empty question and an unknown `scope`. An `op_id` must be one line.
+
+**For a client that reads answers.**
+
+- **`canon_diff`** no longer returns a retired entry in `changed`. Read `retired`, or pass `include_superseded=true` for every pointer, as before.
+- **`entry_read(with_vantages=true)`** now shows only the vantages of the entry's author.
+- **`entry_search`**: `score` is the fused rank value. It compares results of the same `match` in one list and means nothing across lists.
+- **Canon's number prints in lower case everywhere:** `::3b`, where some places printed `::3B`.
+
 ## 0.3.0 → 0.3.1 (search by words)
 
 No data migration and nothing to run: on its first start the new service adds a full-text table and one column to `map_index.sqlite` and fills both from the rows already there (measured: 0.6 s for 2,177 rows). `reindex` is not needed. Restart the service from a **relaunched** cockpit (a cockpit runs the launcher code it loaded when it opened).

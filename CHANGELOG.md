@@ -1,4 +1,24 @@
-## Unreleased
+## 0.3.5 — 2026-12-09 (Evros: the rules the server holds — reconcile before any authoring, one write to supersede, a land that holds the pair, a proposal as a bid, the tick held to the seat's own trail, one code for one call and the look before it; the seventh suite generated from canon ::2 of the second deployment)
+
+### The suite: Evros
+
+- **`skills/evros/` is the skill for this release,** generated from landed canon by
+  `skills/gen_suite.py evros <bare-repo>`: `SKILL.md` and seven reference files (reconcile, author,
+  message, propose, relay, recover, glossary). `propose.md` is new as a file; Eurotas kept the
+  proposal calls in its recover file. 17,967 words in eight files, of which `SKILL.md`, the part a
+  client loads on trigger, is 1,504. Eurotas is 9,726 words in seven files.
+- **The generator's table gains `evros`.** Nothing else in the generator changed.
+- **Eurotas stays** in the repository as the 0.3.0 suite. Suites succeed and do not supersede. A
+  seat that holds the Eurotas files keeps working on this server for most calls; the Evros
+  glossary lists the eight places where they differ, and `docs/upgrading.md` lists them for the
+  practitioner.
+- **A deployment says which suite it works by.** Once a canon holds the Evros manifest,
+  `seat_announce` there returns `suite.name` `evros` (see "`seat_announce` points at the suite in
+  canon" below). Land the manifest and its eight sources together, and only on a server that runs
+  this release.
+- No seat but the build seat read the Evros text before it landed. Three seats read Eurotas
+  before its land. A fault found in it is corrected by a new edition in canon and a regenerated
+  folder.
 
 ### Reconcile before any authoring
 

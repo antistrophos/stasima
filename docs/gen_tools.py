@@ -38,14 +38,14 @@ FAMILIES = [
     ("term", "Term — the argot dictionary"),
     ("server", "Server"),
 ]
-# the order the glossary lists the tools in (technical/suites/eurotas/glossary.md); unknown names follow
+# the order the glossary lists the tools in (technical/suites/evros/glossary.md); unknown names follow
 ORDER = ["seat_announce", "seat_whoami", "seat_list", "seat_state",
          "canon_state", "canon_diff", "canon_reconcile",
          "entry_write", "entry_read", "entry_list", "entry_search", "entry_history",
          "vantage_write", "vantage_list",
          "message_send", "message_inbox", "message_unread_count", "message_mark_read",
          "proposal_append_entry", "proposal_retract_path", "proposal_preview", "proposal_list", "proposal_close",
-         "proposal_stage", "proposal_land", "proposal_unstage",
+         "proposal_stage", "proposal_land", "proposal_unstage", "proposal_rebid",
          "thread_list", "term_list", "server_stats"]
 CLASSES = {
     "replica": "a read any replica holding the refs can answer, later, elsewhere",

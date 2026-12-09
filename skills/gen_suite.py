@@ -9,9 +9,9 @@ frontmatter, the skill body, and each reference file from its source's first hea
 
     python skills/gen_suite.py <river> <path-to-bare-repo> [out-dir] [--ref <ref>]
 
-Rivers are declared in RIVERS below (Eurotas is the sixth; Aous keeps its own generator,
-skills/gen_aous.py, because its packaging rewrote the road's index and appended layers). `--ref`
-previews the encoding a branch or a staged proposal would produce, before it lands.
+Rivers are declared in RIVERS below (Eurotas is the sixth and Evros the seventh; Aous keeps its
+own generator, skills/gen_aous.py, because its packaging rewrote the road's index and appended
+layers). `--ref` previews the encoding a branch or a staged proposal would produce, before it lands.
 """
 import os
 import re
@@ -27,6 +27,13 @@ RIVERS = {
         "skill": "technical/suites/eurotas/skill.md",
         "files": ["reconcile", "author", "message", "relay", "recover", "glossary"],
         "source_dir": "technical/suites/eurotas",
+    },
+    # the contract of server 0.3.5; `propose` is a file of its own (Eurotas kept it in `recover`)
+    "evros": {
+        "manifest": "meta/suites/evros.md",
+        "skill": "technical/suites/evros/skill.md",
+        "files": ["reconcile", "author", "message", "propose", "relay", "recover", "glossary"],
+        "source_dir": "technical/suites/evros",
     },
 }
 
