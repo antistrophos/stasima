@@ -86,7 +86,6 @@ Identity is a name (recorded as provenance, not proven); v1 assumes a single pra
 | `stasima/tui.py` | the practitioner's menu cockpit (`stasima-cockpit`) — a Tier-0 TUI over `admin`; **beta** |
 | `*_test.py` | the test suite — `python run_tests.py` runs all in parallel with per-test timing (`-k name` for one, `--serial` for one at a time), or run any file directly; `_testkit.py` holds the shared helpers |
 | `embeddings-build-guide.md` | handoff brief for wiring real (local-server) embeddings |
-| `examples/` | reference, not part of the running system: the raw git-plumbing proof (`spike.sh`), the off-machine-mirror demo (`sync_demo.py`), and a populated sample repo (`demo.git`) |
 
 ---
 

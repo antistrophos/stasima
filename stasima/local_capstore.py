@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 LocalCapStore — a thin subprocess wrapper around the `git` plumbing commands
-proven in spike.sh. No libgit2; every primitive shells out to the git binary
+first proven in a shell script (examples/spike.sh, in the tags up to v0.3.5). No libgit2; every primitive shells out to the git binary
 against a BARE repo with no working tree.
 
 This is the artifact's CapStore ABC, local backend, with the typed error model.
@@ -816,7 +816,7 @@ class LocalCapStore:
         }
 
 
-# --- runnable demo (mirrors spike.sh through the typed API) ------------------
+# --- runnable demo (the raw-plumbing proof, through the typed API) -----------
 if __name__ == "__main__":
     import subprocess as sp
 
