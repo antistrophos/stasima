@@ -24,4 +24,10 @@ for must in ("vantage", "resolve", "include_superseded", "detail", "with_vantage
              "supersedes", "### `proposal_stage` — relay", "### `vantage_list` — replica", "context loss",
              "| tool | class | what it does |"):
     assert must in text, f"generated reference is missing {must!r}"
-print(f"OK -- tool reference generates: {n} tools, contracts present, derived-not-authored.")
+# the committed page IS the generator's output. A tool, a parameter, a docstring or the version
+# that changes without a regenerated page fails here, and the message names the fix.
+committed = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "tools.md"),
+                 encoding="utf-8").read()
+assert committed == text, ("docs/tools.md is not what the generator writes from this code: "
+                           "run `python docs/gen_tools.py` and commit the page")
+print(f"OK -- tool reference generates: {n} tools, contracts present, and the committed page equals it.")
