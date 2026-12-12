@@ -248,7 +248,14 @@ async def main():
         assert pf["git_calls"] > 0 and pf["git_ms"] > 0 and pf["by_verb"], pf
         top = next(iter(pf["by_verb"].values()))
         assert {"n", "ms", "avg_ms", "max_ms"} <= set(top), top
-        print(f"server_stats: {pf['git_calls']} git calls, {pf['git_ms']}ms metered OK")
+        # the same call says which release answers and when the process started: after an
+        # upgrade, this is how a seat or the practitioner confirms that the restart took
+        import re as _re
+        import stasima as _pkg
+        assert pf["version"] == _pkg.__version__, pf.get("version")
+        assert _re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", pf["started"]), pf.get("started")
+        print(f"server_stats: {pf['git_calls']} git calls, {pf['git_ms']}ms metered; "
+              f"version {pf['version']}, started {pf['started']} OK")
         # restore the entry so nothing downstream changes
         await client.call_tool("proposal_append_entry", {"seat": "research-2", "proposal_id": "p-1", "domain": "practice",
                                            "slug": "principle-durability", "body": "Promote durability to a stated principle.",

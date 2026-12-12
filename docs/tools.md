@@ -40,7 +40,7 @@ Tool names are `<family>_<verb>` (an act) or `<family>_<view>` (a named read). E
 | `proposal_rebid` | origin | Offers a stale bid again, for canon's next number. |
 | `thread_list` | replica | Without `thread`: every declared thread tag with its entry count, authors, and latest pointer. |
 | `term_list` | replica | Without `term`: every term in the argot dictionary with its definition count and holders. |
-| `server_stats` | process | Reports this server process's git subprocess ledger since it started: counts and wall-clock totals per git verb. |
+| `server_stats` | process | Reports this server process: the release it runs (`version`), when it started (`started`, UTC), and its git subprocess ledger since then (counts and wall-clock totals per git verb). |
 
 ## Seat — identity and arrival
 
@@ -499,6 +499,8 @@ Class: replica.
 
 ### `server_stats` — process
 
-Reports this server process's git subprocess ledger since it started: counts and
-wall-clock totals per git verb. Read before and after a heavy call to see what it cost.
+Reports this server process: the release it runs (`version`), when it started
+(`started`, UTC), and its git subprocess ledger since then (counts and wall-clock totals
+per git verb). Read `version` and `started` after an upgrade to confirm that the restart
+took. Read the ledger before and after a heavy call to see what it cost.
 Class: process.

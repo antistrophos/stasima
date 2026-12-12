@@ -29,6 +29,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from . import __version__
 from .local_capstore import LocalCapStore, PERSP_PREFIX as PERSP
 from .map_index import SqliteMapIndex, StubEmbedder, LocalServerEmbedder
 from .audit_log import SqliteAuditLog
@@ -123,7 +124,9 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
     # goes unnoticed. `private`: the list is the same for everyone, but no intermediary should
     # cache a knowledge server's surface on the fleet's behalf.
     from mcp.server import CacheHint
-    mcp = MCPServer("stasima", middleware=[_publish_request],
+    # `version` is the release, so a client reads it in the server's identity; left out, the SDK
+    # reports an empty string.
+    mcp = MCPServer("stasima", version=__version__, middleware=[_publish_request],
                     cache_hints={"tools/list": CacheHint(ttl_ms=300_000, scope="private")},
                     **_auth_kwargs)
 
@@ -549,6 +552,38 @@ def _exit_when_parent_dies() -> None:
     threading.Thread(target=_wait, daemon=True).start()
 
 
+_LOG_TIME = "%Y-%m-%dT%H:%M:%SZ"   # UTC, the form the audit log's times are compared with
+
+
+def _service_log_config() -> dict:
+    """uvicorn's own log config with a UTC time at the head of every line. The service log is the
+    only record of WHEN a request reached the server: the audit log holds the time of the write,
+    and for a caller on a slow path that can be minutes later. Without a time on the request
+    line, such a wait cannot be placed on the way in or inside the server."""
+    import copy
+    import uvicorn.config
+    import uvicorn.logging
+    cfg = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    for name, base in (("default", uvicorn.logging.DefaultFormatter),
+                       ("access", uvicorn.logging.AccessFormatter)):
+        fmt = cfg["formatters"][name]
+        fmt["()"] = type("Utc" + base.__name__, (base,), {"converter": time.gmtime})
+        fmt["fmt"] = "%(asctime)s " + fmt["fmt"]
+        fmt["datefmt"] = _LOG_TIME
+    return cfg
+
+
+def _stamp_root_log() -> None:
+    """The SDK logs through the root logger with the bare message. Give those lines the same time
+    as the request lines. A handler that formats for itself (not a plain stream) is left alone."""
+    import logging
+    stamped = logging.Formatter("%(asctime)s %(message)s", datefmt=_LOG_TIME)
+    stamped.converter = time.gmtime
+    for handler in logging.getLogger().handlers:
+        if type(handler) is logging.StreamHandler:
+            handler.setFormatter(stamped)
+
+
 def main() -> None:
     """Console entry point (`stasima` / `python -m stasima.cap_server`)."""
     from .config import Config
@@ -563,21 +598,21 @@ def main() -> None:
         # clients (the mcp-proxy bridge) keep connecting unchanged.
         _ts = _transport_security(_cfg.http_host, _cfg.http_allowed_hosts)
         _stateless = bool(getattr(_cfg, "http_stateless", False))
+        # The desk runs uvicorn itself on the SDK's app, as the SDK's own run() does, so that it
+        # can give the service log a time on every line (the SDK's run() takes no log config).
+        import uvicorn
+        app = _srv.streamable_http_app(transport_security=_ts, stateless_http=_stateless,
+                                       host=_cfg.http_host)
         if getattr(_cfg, "http_public_url", ""):
             # public/authed: wrap the whole app in the hardening middleware (Host allowlist over
             # the credential routes, body cap, per-IP rate limit, security headers) — the SDK's
-            # transport-security guards only /mcp. Then run uvicorn on the wrapped app. The SDK
-            # app's own lifespan (its session manager) still runs: the middleware forwards every
-            # non-http scope to it untouched.
-            import uvicorn
+            # transport-security guards only /mcp. The SDK app's own lifespan (its session
+            # manager) still runs: the middleware forwards every non-http scope to it untouched.
             from .http_guard import harden
-            app = harden(_srv.streamable_http_app(transport_security=_ts, stateless_http=_stateless),
-                         allowed_hosts=_cfg.http_allowed_hosts)
-            uvicorn.Server(uvicorn.Config(app, host=_cfg.http_host, port=_cfg.http_port,
-                                          log_level="info")).run()
-        else:
-            _srv.run(transport="streamable-http", host=_cfg.http_host, port=_cfg.http_port,
-                     transport_security=_ts, stateless_http=_stateless)
+            app = harden(app, allowed_hosts=_cfg.http_allowed_hosts)
+        _stamp_root_log()
+        uvicorn.Server(uvicorn.Config(app, host=_cfg.http_host, port=_cfg.http_port,
+                                      log_level="info", log_config=_service_log_config())).run()
     else:
         _exit_when_parent_dies()   # stdio: the client spawned us; if it dies, don't orphan
         _srv.run()                 # stdio: the connecting client spawns this process
