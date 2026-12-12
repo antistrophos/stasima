@@ -68,8 +68,10 @@ Troubleshooting the gates (each error names the failed gate and both values): "r
 | command | what it does |
 |---|---|
 | `status` | canon head, perspectives, open proposals, audit health |
+| `proposals` | every proposal with its status (open, landed or closed); an open one shows how many lands it is behind canon |
 | `preview <id>` | dry-run a proposal merge (conflicts / changed paths) — review before landing |
 | `land <id> [--by NAME]` | **approve + land** a proposal to canon (the human gate) |
+| `close <id> <reason>` | close a proposal that will not land, with the reason; its ref and its history remain |
 | `reindex` | rebuild the search index from git (after a model swap, or to recover it) |
 | `reconcile` | backfill audit entries for any committed op missing one (crash recovery) |
 | `verify` | check the audit chain's integrity, and the git-anchored checkpoint |
@@ -79,6 +81,7 @@ Troubleshooting the gates (each error names the failed gate and both values): "r
 | `totp-provision [--qr] [--force]` | generate (or re-display / rotate) the airlock secret |
 | `totp-check <code>` | verify a phone code; consumes nothing, diagnoses clock skew |
 | `guard [--clear]` | the relay's code guard: wrong codes at canon's clock and the last calls; `--clear` opens a closed relay |
+| `binding [--clear PORT]` | the sticky-binding console: the ports this server has learned; `--clear` re-arms one (see *Seat identity and binding*) |
 | `backup <dest>` | full **local** backup: git mirror (all refs + state tags, verified), consistent audit snapshot, config, TOTP secret. For a same-trust machine move |
 | `mirror <url>` | off-machine backup to a git **remote** (e.g. a private repo): content refs + audit snapshot on `refs/backup/audit`, verified. **No secret pushed.** Run on a cadence |
 

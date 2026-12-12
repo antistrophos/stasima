@@ -29,6 +29,14 @@ reading. No stored data changes, and the wire gains two fields on one call.
   from this release its page carries `evros-skill-<version>.zip`. `SETUP.md` pointed an operator
   who installed by `pip` at a folder they did not have.
 
+### The console
+
+- **Every `stasima-admin` command has a line of help,** in `stasima-admin --help` and on the
+  command's own page. Two of seventeen had one. `OPERATIONS.md`'s command table gains the three
+  it lacked (`proposals`, `close`, `binding`), and `admin_test.py` holds the two lists together.
+- **Run with no config, or with a wrong path to one, the console ends in one line with the fix.**
+  It ended in a traceback whose last line was the only useful one.
+
 ### Tests
 
 - **`gen_suite_test.py`** is the skill generator's first test: the frontmatter, the living

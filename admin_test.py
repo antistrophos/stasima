@@ -115,4 +115,39 @@ assert "NOT sent" in mr["note"]
 run("mirror", remote)   # repeatable / incremental
 print("mirror   ", {"synced_refs": mr["synced_refs"], "audit_ref": audit_oid[:10]})
 
-print("\nOK -- admin CLI: reindex / reconcile / verify / status / preview / land all verified.")
+# ---- the console explains itself: every command has a line of help, in the list and on its own page ----
+parser = admin.build_parser()
+choices = next(a for a in parser._actions if getattr(a, "choices", None) and "status" in a.choices)
+listed = {a.dest: a.help for a in choices._choices_actions}
+assert set(listed) == set(choices.choices) == set(admin.COMMANDS), set(choices.choices) ^ set(listed)
+assert all(h and h.strip() for h in listed.values()), [c for c, h in listed.items() if not h]
+for name, sub in choices.choices.items():
+    assert sub.description == admin.COMMANDS[name], name
+operations = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "OPERATIONS.md"), encoding="utf-8").read()
+missing = [c for c in admin.COMMANDS if f"| `{c}" not in operations]
+assert not missing, f"OPERATIONS.md's command table lacks: {missing}"
+print("help     ", {"commands": len(listed), "each has a line": True, "OPERATIONS.md lists them all": True})
+
+# ---- the likeliest first mistakes end in one plain line with the fix, not a traceback ----
+env_config = os.environ.pop("STASIMA_CONFIG", None)
+env_git = os.environ.pop("STASIMA_GIT_DIR", None)
+try:
+    for argv, must in ((["status"], ["git_dir is required", "pass --config", "STASIMA_CONFIG"]),
+                       (["--config", os.path.join(work, "nowhere.toml"), "status"], ["config file not found"])):
+        try:
+            admin.main(argv)
+            raise AssertionError(f"{argv} should have ended the run")
+        except SystemExit as e:
+            said = str(e.code)
+            assert said.startswith("stasima-admin: ") and all(m in said for m in must), said
+            assert "Traceback" not in said
+    assert "pass --config" not in said, "a named config that is missing is not told to name one"
+finally:
+    if env_config is not None:
+        os.environ["STASIMA_CONFIG"] = env_config
+    if env_git is not None:
+        os.environ["STASIMA_GIT_DIR"] = env_git
+print("no config", {"one line, with the fix": True})
+
+print("\nOK -- admin CLI: reindex / reconcile / verify / status / preview / land all verified; "
+      "every command carries help; a missing config is a plain message.")
