@@ -1,6 +1,6 @@
 ---
 name: evros
-description: Use when Stasima MCP tools are available (`seat_announce`, `canon_diff`, `canon_reconcile`, `entry_write`, `entry_search`, `proposal_append_entry`, `proposal_rebid`, `message_send`) or a Stasima server or deployment is named. Covers the order of work in a shared, git-backed knowledge server at release 0.3.5 or later: arrive, reconcile, write, message, propose, recover from refusals, and relay the practitioner's approval codes.
+description: "Use when Stasima MCP tools are available (`seat_announce`, `canon_diff`, `canon_reconcile`, `entry_write`, `entry_search`, `proposal_append_entry`, `proposal_rebid`, `message_send`) or a Stasima server or deployment is named. Covers the order of work in a shared, git-backed knowledge server at release 0.3.5 or later: arrive, reconcile, write, message, propose, recover from refusals, and relay the practitioner's approval codes."
 ---
 
 <!-- Encoding of canon technical/suites/evros/skill.md (Evros suite, manifest meta/suites/evros.md). Canon governs; this file is regenerated when canon changes. -->
