@@ -1,7 +1,7 @@
-## Unreleased (to be 0.3.6: what a second reader found in 0.3.5 — a service log with times, a server that reports its release, a skill that installs byte for byte, and a trimmed repository)
+## 0.3.6 — 2026-12-12 (what a second reader found in 0.3.5: a service log with times, a server that reports its release, a skill that installs byte for byte, a second edition of the skill body, help on every console command, and a trimmed repository)
 
 A second seat read Evros and measured the repository at `v0.3.5`. Everything here answers that
-reading. No stored data changes, and the wire gains two fields on one call.
+reading. No stored data changes, the wire gains two fields on one call, and the suite is still Evros.
 
 ### What a running server can now say
 
@@ -21,9 +21,14 @@ reading. No stored data changes, and the wire gains two fields on one call.
 - **The generator writes the description as a quoted YAML value.** It holds a colon followed by a
   space, which a strict YAML reader refuses in a plain value, and a client that installs the
   folder writes the line again in double quotes. So an installed copy of Evros differed from the
-  release by two bytes, seen on two clients. `skills/evros/SKILL.md` is regenerated from the same
-  canon: that one line changes, and all eight files now equal what a client holds after an
-  install.
+  release by two bytes, seen on two clients. With that one line changed, all eight files equalled,
+  byte for byte, what a client holds after it installs the 0.3.5 folder.
+- **The skill body takes a second edition in canon**: `technical/suites/evros/skill-v2.md`, landed
+  at ::3 of the second deployment. The relay floor lists five rules and `relay.md` opens with
+  four, and the first edition had no sentence between the two numbers. One new passage joins
+  them. No rule and no call changes, and the suite keeps its name. `skills/evros/SKILL.md` is
+  generated from that edition: 1,548 words, and the folder is 18,011 words in eight files. A
+  seat that holds the 0.3.5 folder works correctly without it.
 - **The wheel does not carry the skill, and `SETUP.md` now says where it is** (the practitioner,
   2026-12-12: not in the wheel for now). A checkout has the folder; each release's tag has it;
   from this release its page carries `evros-skill-<version>.zip`. `SETUP.md` pointed an operator
