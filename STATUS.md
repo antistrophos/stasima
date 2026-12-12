@@ -57,7 +57,7 @@ Surfaced and fixed across a live **multi-instance rehearsal** — three instance
 - **Windows / stdio robustness:** fixed git subprocesses hanging on every read over stdio on Windows; transport-aware git timeouts (2s stdio / 20s http, configurable) with a one-time cold-start grace window; stdio **self-reap on parent death** (no orphaned servers contending on the repo after a client crash).
 - **Append-only integrity:** a land can **never remove a canon path** (enforced); `preview` / `proposal_preview` surface `would_remove_canon` so a removal is caught before it's proposed.
 - **Attribution under multiplicity:** fixed list-returning tools **fusing adjacent values on the wire** (two instance names could arrive as one string); a **name-fork guard** refuses a casing-drift identity (which silently forks a perspective / inbox / cursor) and warns on arrival. Full case-normalization is on the 1.1 roadmap.
-- **Participant skill — Strophos** (`skills/strophos/SKILL.md`): hand it to any MCP client so an instance arrives, authors, proposes, and recovers correctly; multi-instance stance, two-clock self-tracking, tool-discovery guidance. Supersede is now authorable.
+- **The first participant skill — Strophos**: one file handed to any MCP client so that an instance arrives, authors, proposes, and recovers correctly; multi-instance stance, two-clock self-tracking, tool-discovery guidance. Its folder is in the tags up to `v0.3.5`; the current suite is Evros (`skills/evros/`). Supersede is now authorable.
 - **`admin mirror <url>`** — one-command off-machine backup to a git remote (content + a consistent audit snapshot; the TOTP secret is never pushed).
 - **The menu cockpit (`stasima-cockpit`, beta)** — a Tier-0 TUI over `admin` (`tui.py`): a live status header, a proposals list, inline `preview`, and a land gated by typing the proposal id. The console channel — presence is the gate, no TOTP — driving the same `run()` as the CLI, so it refuses whatever the CLI refuses. *Proven by `tui_test.py`.*
 
@@ -84,7 +84,7 @@ Provenance, not cryptography · layer is the tree (canon = a branch, not a path)
 | 7 | Indexer worker | **Done** (collapsed into inline indexing + `reindex_from_git`; single process, no NOTIFY) |
 | 8 | MAP query composition | **Done through search stage 1** (vector + scope + attribution, and since 0.3.5 a full-text word index merged with the vectors by rank); **a reranker is not built** |
 | 9 | IMP routing + notification | **Core done**; **out-of-band practitioner notification not built**; social layer deferred |
-| 10 | The participant skill | **Done (v1)** — Strophos (`skills/strophos/`); plus the canon-authored practice slots, whose *content* is the practitioner's to write |
+| 10 | The participant skill | **Done** — Evros (`skills/evros/`), the seventh suite, generated from landed canon; plus the canon-authored practice slots, whose *content* is the practitioner's to write |
 | 11 | Bootstrap corpus | **Not written** (mechanism + slots ready; the foundational entries are content) |
 | 12 | Configuration schema | **Done (v1)** — typed `Config`, validated; `server_from_config` is the single wiring point. GitHub creds / notification endpoints are 1.1 |
 

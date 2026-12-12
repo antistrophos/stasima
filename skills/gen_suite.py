@@ -9,9 +9,10 @@ frontmatter, the skill body, and each reference file from its source's first hea
 
     python skills/gen_suite.py <river> <path-to-bare-repo> [out-dir] [--ref <ref>]
 
-Rivers are declared in RIVERS below (Eurotas is the sixth and Evros the seventh; Aous keeps its
-own generator, skills/gen_aous.py, because its packaging rewrote the road's index and appended
-layers). `--ref` previews the encoding a branch or a staged proposal would produce, before it lands.
+Rivers are declared in RIVERS below (Eurotas is the sixth and Evros the seventh). The suites
+before Eurotas had generators of their own; those, and the folders they wrote, are in the tags
+up to v0.3.5. `--ref` previews the encoding a branch or a staged proposal would produce, before
+it lands.
 """
 import os
 import re
