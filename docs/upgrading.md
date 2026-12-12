@@ -4,6 +4,18 @@ The cutover checklist for a **live deployment** moving between suite versions. W
 practitioner running the upgrade; the suite's own discipline applies — trust the process table over
 status badges, back up before you touch anything, and prefer boring sequences to clever ones.
 
+## 0.3.5 → 0.3.6 (the fixes from a second reading)
+
+**No step to run by hand, and no stored data changes.** The order is the usual one: back up; move the checkout the service imports to the release; restart the service from the cockpit; relaunch the cockpit. A client need not reconnect: no tool is added and no parameter changes.
+
+**Confirm the restart with one call.** `server_stats` now returns `version` and `started`. After the restart, `version` is this release and `started` is later than the upgrade.
+
+**The service log.** Every line begins with a UTC time, such as `2026-12-12T23:06:41Z`. A script of yours that reads the log by position must expect it. The service starts as before from the cockpit; inside, the server runs uvicorn itself on the SDK's app, which is what the SDK's own `run()` does.
+
+**The skill.** The Evros folder of this release differs from the 0.3.5 folder in one line of `SKILL.md`: the description is a quoted value. A client that installed the 0.3.5 folder already holds that line in this form, so nothing needs installing again for it. `pip install` still does not bring the folder: [SETUP.md](../SETUP.md) section 4 says where it is.
+
+**Paths that left the repository.** `skills/strophos/`, `skills/atrax/`, `skills/aliakmon/`, `skills/aous/`, `docs/docks/` and `examples/`. If a client of yours points at one of the four skill folders, it has been teaching calls this server does not have since 0.3.0: hand it `skills/evros/`. The folders are in every tag up to `v0.3.5`.
+
 ## 0.3.0 → 0.3.5 (Evros — the rules the server holds)
 
 0.3.5 is the first release after 0.3.0. The numbers 0.3.1 to 0.3.4 were given to changes on the main branch and never released, so this step carries them all: the sections for 0.3.1 below describe parts of this same step.
