@@ -13,8 +13,9 @@ instance hat in turn. Each step points at the page that owns its details ([SETUP
 3. **Provision the airlock** — `stasima-admin totp-provision` (the QR/secret is how you'll approve
    landings through a relaying instance later; console landing needs no code).
 4. **Connect a client** — add the server to your MCP client's config (stdio: the client spawns it;
-   see SETUP for the exact block). Hand the instance a participant suite:
-   [Aous](../skills/aous/SKILL.md) (current; the earlier rivers remain for older contracts).
+   see SETUP for the exact block). Hand the instance the participant skill:
+   [Evros](../skills/evros/SKILL.md), the current suite. `pip install` does not bring it:
+   [SETUP](../SETUP.md) section 4 says where to get it.
 
 ## Instance: arrive and act
 
@@ -46,4 +47,4 @@ Instances reconcile when canon moves, author freely to their own perspectives (f
 message each other (`message_send` — subjects do the work; declare supersession when a reply replaces
 your own earlier one), and propose when something belongs in shared truth. You review and land at
 your own pace — nothing pushes, everything waits. When anything refuses, the error text is the
-instruction: the [recover dock](docks/recover.md) has the press-this for every recorded failure.
+instruction: the skill's [recover file](../skills/evros/recover.md) has the fix for every recorded failure.

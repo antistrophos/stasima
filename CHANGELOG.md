@@ -1,3 +1,85 @@
+## 0.3.6 — 2026-12-12 (what a second reader found in 0.3.5: a service log with times, a server that reports its release, a skill that installs byte for byte, a second edition of the skill body, help on every console command, and a trimmed repository)
+
+A second seat read Evros and measured the repository at `v0.3.5`. Everything here answers that
+reading. No stored data changes, the wire gains two fields on one call, and the suite is still Evros.
+
+### What a running server can now say
+
+- **Every line of the service log begins with a UTC time** (`2026-12-12T23:06:41Z INFO: ...`),
+  the SDK's own lines included. The request lines had none, and the audit log holds the time of
+  the write. So when a seat on a slow path saw a reconcile take eighteen minutes, and the write
+  itself took under a second, nothing could say whether the wait was on the way in or inside the
+  server. The desk now runs uvicorn itself on the SDK's app, as the SDK's own `run()` does, so
+  that it can pass a log config. A script that reads the service log must expect the time.
+- **`server_stats` returns `version` and `started`** beside the git ledger: the release that
+  answers, and when its process began (UTC). Until now no call reported the release, and an
+  upgrade was confirmed by the process's start time and the import path.
+- **The server's identity at connection carries the version.** It was an empty string.
+- **A tool's description is the same text on every Python.** A description is the tool's
+  docstring, and the SDK reads it raw. Python 3.13 strips a docstring's indentation when it
+  compiles and 3.12 does not, so on 3.12 every description reached a seat with its continuation
+  lines indented. The desk now cleans each one. The new check on `docs/tools.md` found it: the
+  page generated on 3.12 was not the page generated on 3.14.
+
+### The skill
+
+- **The generator writes the description as a quoted YAML value.** It holds a colon followed by a
+  space, which a strict YAML reader refuses in a plain value, and a client that installs the
+  folder writes the line again in double quotes. So an installed copy of Evros differed from the
+  release by two bytes, seen on two clients. With that one line changed, all eight files equalled,
+  byte for byte, what a client holds after it installs the 0.3.5 folder.
+- **The skill body takes a second edition in canon**: `technical/suites/evros/skill-v2.md`, landed
+  at ::3 of the second deployment. The relay floor lists five rules and `relay.md` opens with
+  four, and the first edition had no sentence between the two numbers. One new passage joins
+  them. No rule and no call changes, and the suite keeps its name. `skills/evros/SKILL.md` is
+  generated from that edition: 1,548 words, and the folder is 18,011 words in eight files. A
+  seat that holds the 0.3.5 folder works correctly without it.
+- **The wheel does not carry the skill, and `SETUP.md` now says where it is** (the practitioner,
+  2026-12-12: not in the wheel for now). A checkout has the folder; each release's tag has it;
+  from this release its page carries `evros-skill-<version>.zip`. `SETUP.md` pointed an operator
+  who installed by `pip` at a folder they did not have.
+
+### The console
+
+- **Every `stasima-admin` command has a line of help,** in `stasima-admin --help` and on the
+  command's own page. Two of seventeen had one. `OPERATIONS.md`'s command table gains the three
+  it lacked (`proposals`, `close`, `binding`), and `admin_test.py` holds the two lists together.
+- **Run with no config, or with a wrong path to one, the console ends in one line with the fix.**
+  It ended in a traceback whose last line was the only useful one.
+
+### Tests
+
+- **`gen_suite_test.py`** is the skill generator's first test: the frontmatter, the living
+  edition through supersession, the body from its first heading, a source with no heading, the
+  header comment, line endings, a preview from another ref, and three refusals.
+- **`docs_gen_test.py` fails when the committed `docs/tools.md` is not the generator's output.**
+  It checked only that the generator runs.
+- `http_test.py` reads the service's output as the cockpit stores it and checks the time on each
+  request line. `server_test.py` checks the two new fields.
+
+### Docs
+
+- **`docs/first-session.md` named Aous as the current suite** and linked a dock file. It was
+  wrong before 0.3.5, and that release missed it: the search for the current suite's name looked
+  for "Eurotas" only.
+- **`stasima.toml.example` gains `seq_origin`, `git_network_timeout` and `search_score_floor`.**
+  The first is why a new canon reads `::3b`: the default origin is the number at which the first
+  practice moved here from chat. Set 0 to count from `::1`.
+- **`STATUS.md`**: the date and version, 30 tools for 29, the admin commands, search stage 1 as
+  built, the releases shipped, and the roadmap rows for shipped releases.
+
+### The repository is trimmed
+
+- **The four suites before Eurotas leave the main branch** (the practitioner, 2026-11-28: a
+  release maintains only the skills it accepts): `skills/strophos/`, `skills/atrax/`,
+  `skills/aliakmon/`, `skills/aous/`, and the generators `gen_aous.py` and `gen_aliakmon.py`.
+  Each teaches tool names this server does not register. `skills/eurotas/` stays while a
+  deployment still works by it.
+- **`docs/docks/` and `examples/` leave with them.** Neither CI nor the test runner ran the two
+  example scripts.
+- **Nothing is lost.** Every tag up to `v0.3.5` holds all 31 files. The source distribution is
+  smaller by them; the wheel never carried them.
+
 ## 0.3.5 — 2026-12-09 (Evros: the rules the server holds — reconcile before any authoring, one write to supersede, a land that holds the pair, a proposal as a bid, the tick held to the seat's own trail, one code for one call and the look before it; the seventh suite generated from canon ::2 of the second deployment)
 
 ### The suite: Evros

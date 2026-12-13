@@ -33,7 +33,7 @@ import subprocess as sp
 import sys
 import time
 
-from .config import Config
+from .config import Config, ConfigError
 from . import entry_store
 from .provenance import last_address
 from .cap_server import components_from_config
@@ -309,33 +309,62 @@ def run(args) -> dict:
     raise SystemExit(f"unknown command {args.cmd!r}")
 
 
+# One line for each command: `stasima-admin --help` lists them, and `<command> --help` leads with
+# its own. OPERATIONS.md ("Admin CLI reference") carries the same list; keep the two together.
+COMMANDS = {
+    "status": "canon head, perspectives, open proposals, audit health",
+    "reindex": "rebuild the search index from git (after a model swap, or to recover it)",
+    "reconcile": "backfill audit entries for any committed op missing one (crash recovery)",
+    "verify": "check the audit chain's integrity, and the git-anchored checkpoint",
+    "anchor": "write the current audit head into git now",
+    "proposals": "every proposal with its status (open, landed or closed), and for an open one how many lands it is behind canon",
+    "close": "close a proposal that will not land, with the reason; its ref and its history remain",
+    "bootstrap": "one time, at setup: seed an empty canon from a folder of entries",
+    "totp-provision": "generate the airlock secret, or show it again (--qr), or rotate it (--force)",
+    "totp-check": "verify a code from your authenticator; consumes nothing, diagnoses clock skew",
+    "backup": "full local backup: git mirror, audit snapshot, config and the TOTP secret, for a same-trust machine move",
+    "mirror": "off-machine backup to a git remote: content refs and an audit snapshot; no secret is pushed",
+    "inbox": "your mail: unread by default; --read marks a message handled",
+    "preview": "dry-run a proposal's merge (conflicts, changed paths): the review before a land",
+    "land": "approve and land a proposal to canon (the human gate)",
+    "guard": "the relay's code guard: wrong codes at canon's clock; --clear opens a closed relay",
+    "binding": "sticky-binding console: list learned ports, --clear re-arms one",
+}
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="stasima-admin", description="Stasima maintenance + promotion")
-    ap.add_argument("--config", default=os.environ.get("STASIMA_CONFIG"))
+    ap = argparse.ArgumentParser(prog="stasima-admin",
+                                 description="Stasima maintenance and promotion: the practitioner's console.")
+    ap.add_argument("--config", default=os.environ.get("STASIMA_CONFIG"),
+                    help="the deployment's stasima.toml (default: the STASIMA_CONFIG environment variable)")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def command(name):
+        return sub.add_parser(name, help=COMMANDS[name], description=COMMANDS[name])
+
     for c in ("status", "reindex", "reconcile", "verify", "anchor", "proposals"):
-        sub.add_parser(c)
-    cl = sub.add_parser("close")
+        command(c)
+    cl = command("close")
     cl.add_argument("proposal_id")
     cl.add_argument("reason", help="why this proposal will not land (recorded in the tombstone + audit)")
-    sub.add_parser("bootstrap").add_argument("seed_dir", help="folder of .md entries to seed an empty canon")
-    tp = sub.add_parser("totp-provision")
+    command("bootstrap").add_argument("seed_dir", help="folder of .md entries to seed an empty canon")
+    tp = command("totp-provision")
     tp.add_argument("--force", action="store_true", help="rotate an existing secret")
     tp.add_argument("--qr", action="store_true", help="render a scannable ASCII QR (re-displays if the secret exists)")
-    sub.add_parser("totp-check").add_argument("code", help="a code from your authenticator app")
-    sub.add_parser("backup").add_argument("dest", help="destination folder for the full backup (carries the secret)")
-    sub.add_parser("mirror").add_argument("url", help="git remote URL (e.g. a PRIVATE repo) — content + audit, no secret")
-    ib = sub.add_parser("inbox")
+    command("totp-check").add_argument("code", help="a code from your authenticator app")
+    command("backup").add_argument("dest", help="destination folder for the full backup (carries the secret)")
+    command("mirror").add_argument("url", help="git remote URL (e.g. a PRIVATE repo) — content + audit, no secret")
+    ib = command("inbox")
     ib.add_argument("--all", action="store_true", help="include already-read messages")
     ib.add_argument("--read", default=None, metavar="PATH", help="mark a message path as read")
-    sub.add_parser("preview").add_argument("proposal_id")
-    land = sub.add_parser("land")
+    command("preview").add_argument("proposal_id")
+    land = command("land")
     land.add_argument("proposal_id")
     land.add_argument("--by", default=None, help="approver (defaults to the first configured)")
-    gd = sub.add_parser("guard", help="the relay's code guard: wrong codes at canon's clock; --clear opens a closed relay")
+    gd = command("guard")
     gd.add_argument("--clear", action="store_true",
                     help="stop counting the wrong codes at canon's current clock (the rows stay; the act is audited)")
-    bd = sub.add_parser("binding", help="sticky-binding console: list learned ports, --clear re-arms one")
+    bd = command("binding")
     bd.add_argument("--clear", default=None, metavar="PORT",
                     help="append a clear event for PORT (re-arms learning; the trail keeps history)")
     return ap
@@ -346,7 +375,15 @@ def main(argv=None) -> dict:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-    result = run(build_parser().parse_args(argv))
+    args = build_parser().parse_args(argv)
+    try:
+        result = run(args)
+    except ConfigError as e:
+        # the likeliest first mistake is no config, or a wrong path to one: say that in one line,
+        # with the fix, in place of a traceback whose last line is the only useful one
+        named = "" if args.config else (" No config was named: pass --config <path to stasima.toml>, "
+                                        "or set STASIMA_CONFIG.")
+        raise SystemExit(f"stasima-admin: {e}.{named}")
     print(json.dumps(result, indent=2, default=str))
     return result
 

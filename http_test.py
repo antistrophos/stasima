@@ -44,7 +44,9 @@ from _testkit import text, fresh_repo, free_port   # the suite's shared transpor
 
 
 def boot(extra_toml="", extra_env=None, expect_up=True):
-    """Spawn the real server under a fresh bare repo + toml. Returns (proc, port, stderr_path)."""
+    """Spawn the real server under a fresh bare repo + toml. Returns (proc, port, output_path):
+    stdout and stderr go to one file, as the cockpit sends them to the service log (uvicorn
+    writes its request lines to stdout and everything else to stderr)."""
     work, gd = fresh_repo("stasima-http-")
     port = free_port()
     cfgpath = os.path.join(work, "stasima.toml")
@@ -55,7 +57,7 @@ def boot(extra_toml="", extra_env=None, expect_up=True):
     errpath = os.path.join(work, "stderr.txt")
     err = open(errpath, "w", encoding="utf-8")
     proc = sp.Popen([sys.executable, "-m", "stasima.cap_server"], env=env, cwd=HERE,
-                    stdout=sp.DEVNULL, stderr=err)
+                    stdout=err, stderr=err)
     if not expect_up:
         return proc, port, errpath
     deadline = time.time() + 30
@@ -78,7 +80,7 @@ def stop(proc):
 
 
 # ---- 1. the shared service, configured honestly: binding off ----
-proc, port, _ = boot('binding_mode = "off"\n')
+proc, port, service_log = boot('binding_mode = "off"\n')
 try:
     print(f"server up           OK (127.0.0.1:{port}, binding off)")
     url = f"http://127.0.0.1:{port}/mcp"
@@ -108,6 +110,19 @@ try:
         assert modern == legacy, "both protocol eras must see the same tool surface, in the same order"
 
     anyio.run(main)
+
+    # the service log is the only record of WHEN a request arrived: each request line, and the
+    # server's own start-up lines, begin with a UTC time
+    import re
+    with open(service_log, encoding="utf-8") as f:
+        log_lines = f.read().splitlines()
+    stamp = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ")
+    requests = [ln for ln in log_lines if '"POST /mcp' in ln]
+    started = [ln for ln in log_lines if "Uvicorn running on" in ln]
+    assert requests and started, log_lines[-6:]
+    late = [ln for ln in requests + started if not stamp.match(ln)]
+    assert not late, late[:3]
+    print(f"service log         OK ({len(requests)} request lines, each with a UTC time: {requests[0][:20]})")
 
     # ---- binding at process grain, shared service OFF: two conversations, two seats, both
     # write; attribution rides each envelope; nothing binds and whoami says so plainly ----

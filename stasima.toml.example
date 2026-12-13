@@ -23,9 +23,19 @@ embed_dim     = 768
 # Keep for nomic/mxbai/arctic-style models; set both to "" for models that don't use prefixes.
 embed_doc_prefix   = "search_document: "
 embed_query_prefix = "search_query: "
+# Relevance floor for entry_search: a hit that scores below it is withheld, and a count reports
+# how many were. Left out, nothing is withheld (the floor is 0). Scores differ widely between
+# models: set it only after you have measured where true and junk hits separate on your corpus.
+# search_score_floor = 0.5   # an example value, not advice
 
 # Where the orientation renderer reads this deployment's practice sections from canon.
 orientation_base = "technical/orientation"
+
+# Where canon's number starts: its number before any land (the first land is this plus one).
+# The default is 0x3b, the number at which the practice that built Stasima moved here from chat.
+# So with this left out, a new canon reads ::3b and its first land is ::3c. Set 0 to count from
+# ::1. Choose it before the first land: from then on the number is in canon's log paths and tags.
+# seq_origin = 0
 
 # Airlock — TOTP two-phase remote approval (approving through an instance conversation).
 # Provision with `admin totp-provision`; console `land` is unaffected. Floor must exceed the
@@ -114,3 +124,6 @@ http_port  = 8787
 # The FIRST git op of each server process gets a one-time grace window (cold start: Windows scanning
 # git.exe), so the tight steady-state value never false-fires on arrival.
 # git_timeout = 0
+# Timeout (s) for the git calls that cross a network or move the whole repository: backup, mirror
+# and sync. They can take seconds to minutes, so git_timeout above does not bind them.
+# git_network_timeout = 300

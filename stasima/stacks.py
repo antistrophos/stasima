@@ -27,8 +27,10 @@ DERIVED from this registry and cannot drift from it. A handler whose first param
 """
 import contextvars
 import inspect
+import time
 from dataclasses import dataclass, field
 
+from . import __version__                                # the release this process runs; server_stats reports it
 from .local_capstore import (LocalCapStore, Identity, PathNotFound, RefNotFound,
                             CapStoreError, PERSP_PREFIX as PERSP, PROP_PREFIX as PROP)
 from .search import find_entries
@@ -134,6 +136,7 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
     only a caller the server can check, never a name a call claims."""
     ops = {}
     classes = {}
+    started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())   # when this process built its back end
     copies = CopySources(copy_sources, own_name=deployment_name, git_timeout=store.git_timeout)
 
     def op(cls):
@@ -1174,10 +1177,12 @@ def build_stacks(store: LocalCapStore, index=None, embedder=None, audit=None, au
 
     @op("process")
     def server_stats() -> dict:
-        """Reports this server process's git subprocess ledger since it started: counts and
-        wall-clock totals per git verb. Read before and after a heavy call to see what it cost.
+        """Reports this server process: the release it runs (`version`), when it started
+        (`started`, UTC), and its git subprocess ledger since then (counts and wall-clock totals
+        per git verb). Read `version` and `started` after an upgrade to confirm that the restart
+        took. Read the ledger before and after a heavy call to see what it cost.
         Class: process."""
-        return store.perf_stats()
+        return {"version": __version__, "started": started, **store.perf_stats()}
 
     @op("origin")
     def proposal_close(principal, proposal_id: str, reason: str, op_id: str) -> dict:

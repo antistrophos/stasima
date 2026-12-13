@@ -9,9 +9,10 @@ frontmatter, the skill body, and each reference file from its source's first hea
 
     python skills/gen_suite.py <river> <path-to-bare-repo> [out-dir] [--ref <ref>]
 
-Rivers are declared in RIVERS below (Eurotas is the sixth and Evros the seventh; Aous keeps its
-own generator, skills/gen_aous.py, because its packaging rewrote the road's index and appended
-layers). `--ref` previews the encoding a branch or a staged proposal would produce, before it lands.
+Rivers are declared in RIVERS below (Eurotas is the sixth and Evros the seventh). The suites
+before Eurotas had generators of their own; those, and the folders they wrote, are in the tags
+up to v0.3.5. `--ref` previews the encoding a branch or a staged proposal would produce, before
+it lands.
 """
 import os
 import re
@@ -96,6 +97,13 @@ def description(gd, manifest_path):
     return desc
 
 
+def yaml_quoted(text):
+    """A YAML double-quoted scalar. The description holds a colon followed by a space, which a
+    strict YAML reader refuses in a plain value; a client that installs the folder writes the
+    line again in this form. Written this way here, an installed copy stays equal to the release."""
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def main():
     global REF
     args = sys.argv[1:]
@@ -112,7 +120,7 @@ def main():
 
     desc = description(gd, spec["manifest"])
     path, src = living(gd, spec["skill"])
-    skill = ("---\nname: " + river + "\ndescription: " + desc + "\n---\n\n"
+    skill = ("---\nname: " + river + "\ndescription: " + yaml_quoted(desc) + "\n---\n\n"
              + provenance(river, spec["skill"], path, spec["manifest"]) + "\n\n"
              + body_from_first_heading(src, "skill"))
     with open(os.path.join(out, "SKILL.md"), "w", encoding="utf-8", newline="\n") as f:

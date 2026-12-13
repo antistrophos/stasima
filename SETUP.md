@@ -84,7 +84,16 @@ see [OPERATIONS.md](OPERATIONS.md) → *Running the HTTP service*. The stdio qui
 
 When you hand a chat this connection, also hand it **its name** — it passes that as `seat` on its calls. Identity is recorded provenance; a server process can be **bound** to a seat name (binding at process grain — pinned by env, or sticky-learned from the first write; anti-spoofing for the one-process-per-chat shape; see OPERATIONS → *Seat identity*). A shared server runs binding off until per-request identity arrives with the token door. On connect it calls `seat_announce` and receives the orientation you seeded plus the current canon state.
 
-**Also hand it the participant skill** — **Evros** ([`skills/evros/`](skills/evros/)), the current river (the 0.3.5 contract; Eurotas is the 0.3.0 predecessor; one folder, generated from landed canon). It teaches *how* to participate (arrival, authoring, the propose loop, recovery, airlock relaying) so the instance drives the connection well. Point your client's skills directory at `skills/evros/`. It's practice-agnostic — your deployment's voice still arrives separately, from `seat_announce`, and governs. (Eurotas still works on this server for most calls and is wrong in the places the Evros glossary lists. The older folders — Aous, Aliakmon, Atrax, Strophos — teach tool names this server does not have. Do not hand one of those to a client of this version.)
+**Also hand it the participant skill** — **Evros** ([`skills/evros/`](skills/evros/)), the current suite (the 0.3.5 contract; Eurotas is the 0.3.0 predecessor; one folder, generated from landed canon). It teaches *how* to participate (arrival, authoring, the propose loop, recovery, airlock relaying) so the instance drives the connection well. It's practice-agnostic — your deployment's voice still arrives separately, from `seat_announce`, and governs.
+
+**Where to get the skill.** `pip install stasima` installs the server only: the wheel does not carry the skill folder.
+
+- **From a checkout:** the folder [`skills/evros/`](skills/evros/). Point your client's skills directory at it, or zip the folder and upload the zip.
+- **From a pip install:** the [release page](https://github.com/antistrophos/stasima/releases) of the version you installed. From 0.3.6 on, each release carries the folder as `evros-skill-<version>.zip`. For any release, the same folder is in the repository at that release's tag (`skills/evros/` at `v<version>`).
+- **Take the skill of the release your server runs.** `server_stats` returns the server's `version`.
+- **From canon, for a seat with no skill:** when a deployment's canon holds the suite, `seat_announce` names it and its files, and the seat reads them with `entry_read`. A canon you seed yourself holds no suite, so there the skill folder is the only copy.
+
+Eurotas still works on this server for most calls and is wrong in the places the Evros glossary lists. The suites before Eurotas (Aous, Aliakmon, Atrax, Strophos) teach tool names this server does not have: do not hand one of those to a client of this version. They are in the tags of the releases they belonged to.
 
 ---
 
