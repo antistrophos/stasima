@@ -156,6 +156,12 @@ def build_server(store: LocalCapStore, index=None, embedder=None, audit=None, au
                     raise ToolError(str(e)) from e
                 except Exception as e:
                     raise ToolError(f"{type(e).__name__}: {e}") from e
+            # A tool's description on the wire is its docstring, and the SDK reads it raw. Python
+            # 3.13 strips a docstring's indentation when it compiles, and 3.12 does not: the same
+            # code sent continuation lines indented on 3.12 and flush on 3.13. Clean it here, so a
+            # seat reads one text on every interpreter and docs/tools.md generates the same on each.
+            if instructive.__doc__:
+                instructive.__doc__ = inspect.cleandoc(instructive.__doc__)
             return mcp.tool(**kw)(instructive)
         return deco
 

@@ -24,6 +24,13 @@ for must in ("vantage", "resolve", "include_superseded", "detail", "with_vantage
              "supersedes", "### `proposal_stage` — relay", "### `vantage_list` — replica", "context loss",
              "| tool | class | what it does |"):
     assert must in text, f"generated reference is missing {must!r}"
+# a description is the same text on every interpreter. Python 3.12 keeps a docstring's indentation
+# and 3.13 strips it at compile time, so the desk cleans each one; a description that cleaning would
+# still change was not cleaned, and the page below would then differ between interpreters.
+import inspect  # noqa: E402
+import anyio  # noqa: E402
+for name, desc, _schema, _cls in anyio.run(gen_tools._collect):
+    assert desc == inspect.cleandoc(desc), f"{name}: the description is not cleaned of its docstring's indentation"
 # the committed page IS the generator's output. A tool, a parameter, a docstring or the version
 # that changes without a regenerated page fails here, and the message names the fix.
 committed = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "tools.md"),

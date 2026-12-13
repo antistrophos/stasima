@@ -15,6 +15,11 @@ reading. No stored data changes, the wire gains two fields on one call, and the 
   answers, and when its process began (UTC). Until now no call reported the release, and an
   upgrade was confirmed by the process's start time and the import path.
 - **The server's identity at connection carries the version.** It was an empty string.
+- **A tool's description is the same text on every Python.** A description is the tool's
+  docstring, and the SDK reads it raw. Python 3.13 strips a docstring's indentation when it
+  compiles and 3.12 does not, so on 3.12 every description reached a seat with its continuation
+  lines indented. The desk now cleans each one. The new check on `docs/tools.md` found it: the
+  page generated on 3.12 was not the page generated on 3.14.
 
 ### The skill
 
